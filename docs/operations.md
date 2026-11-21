@@ -106,7 +106,8 @@ Bootstrap is a reconcile operation, not a promise to leave existing settings unt
 | Dashboard credentials | Seeds missing/empty fields; keeps existing nonempty values |
 | Live Hermes configuration | Seeds from the example only when missing; does not replace it |
 | Models, memories, workspace, named volume | Retains existing data |
-| Services and dependencies | Reconciles Nix/Brew inventory, checks runtime/app releases, restarts oMLX and Hermes |
+| Services and dependencies | Reconciles Nix/Brew inventory, checks runtime/app releases, and restarts oMLX/Hermes |
+| Hermes Desktop | Resolves the latest stable runtime, prefers its stable bundle, and uses a source-matching bundled canary only when needed |
 
 `mana rebuild` is the narrower choice for local Nix edits. `mana hermes restart`
 reloads Hermes configuration without updating its image; a missing image is built
@@ -132,8 +133,23 @@ Declare CLI packages in [home.nix](../home.nix), GUI apps and Brew formulae in
 intentional: undeclared packages and cask-associated data may be removed.
 
 `mana update` upgrades Brew explicitly, updates the Nix lockfile, activates Nix,
-and upgrades/restarts oMLX. `--no-brew` skips version upgrades but still reconciles
-inventory during activation. `--no-flake` keeps the current Nix lockfile.
+reconciles Hermes Desktop, and upgrades/restarts oMLX. `mana rebuild` also
+reconciles Hermes Desktop from the current release feeds without updating Nix or
+Brew versions. `--no-brew` skips version upgrades but still reconciles inventory
+during activation. `--no-flake` keeps the current Nix lockfile.
+
+Hermes Desktop is downloaded directly as a complete DMG, not through Homebrew or
+`Hermes-Setup`. The complete package avoids a second-stage dependency/extension
+download on the managed Mac. Mana first checks the matching
+`hermes-desktop-v<version>` release in `poomnupong/mana`. That internal artifact
+must include a SHA-512 sidecar and is explicitly treated as ad-hoc signed, not
+notarized. Otherwise,
+Mana prefers the official stable bundle. When that feed trails the latest stable
+Hermes Agent runtime, Mana permits the official bundled canary only if its
+version is derived from the exact latest stable runtime. Every package is
+size/checksum verified. Official packages additionally pass Apple signature and
+Gatekeeper assessment; the explicit internal ad-hoc exception verifies the local
+signature and clears only its quarantine attribute.
 
 Activation uses a temporary source containing tracked working-tree files plus
 the local machine identity. Ignored credentials and runtime data stay out of the

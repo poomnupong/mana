@@ -10,6 +10,14 @@ case "${1:-}" in
     *) echo "Unknown option: $1 (try --help)" >&2; exit 2 ;;
 esac
 
+sudo_mana() {
+    if [ "${MANA_USE_ASKPASS:-0}" = "1" ]; then
+        sudo -A "$@"
+    else
+        sudo "$@"
+    fi
+}
+
 REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO_DIR"
 
@@ -26,12 +34,17 @@ flake_source="$("$REPO_DIR/libexec/mana/flake-source")"
 trap 'rm -rf "$flake_source"' EXIT
 
 echo "Applying nix-darwin flake (sudo)..."
-sudo -k
-sudo -p "Administrator Password: " -v
+sudo_mana -k
+sudo_mana -p "Administrator Password: " -v
 "$REPO_DIR/libexec/mana/brew-preflight"
 if command -v darwin-rebuild >/dev/null 2>&1; then
-    sudo darwin-rebuild switch --flake "path:$flake_source"
+    sudo_mana darwin-rebuild switch --flake "path:$flake_source"
 else
-    sudo nix run nix-darwin#darwin-rebuild -- switch --flake "path:$flake_source"
+    sudo_mana nix run nix-darwin#darwin-rebuild -- switch --flake "path:$flake_source"
 fi
 mana_record_casks
+
+# Reconcile the bundled stable Desktop release after Nix/Homebrew. Unlike the
+# thin website installer, this complete package does not build or download the
+# agent runtime after launch.
+"$REPO_DIR/libexec/mana/hermes-desktop" install

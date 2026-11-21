@@ -85,6 +85,7 @@
           'doctor:check oMLX and Hermes and optionally repair services'
           'services:review and control managed services and Apple containers'
           'omlx:install, update, and control the oMLX app/server'
+          'hermes-desktop:install or inspect the bundled Hermes Desktop app'
           'hermes:control or chat with the Hermes container'
           'uninstall:review removal options or uninstall selected components'
           'help:show command help'
@@ -100,6 +101,10 @@
           hermes)
             subcommands=(chat up down restart rebuild status dashboard logs)
             _describe 'Hermes command' subcommands
+            ;;
+          hermes-desktop)
+            subcommands=(status install upgrade)
+            _describe 'Hermes Desktop command' subcommands
             ;;
           omlx)
             subcommands=(status install upgrade start stop restart logs models key)

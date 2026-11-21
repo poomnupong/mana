@@ -95,6 +95,27 @@ if app_version="$(/usr/bin/defaults read /Applications/oMLX.app/Contents/Info.pl
 else
     row oMLX 'not installed / metadata unavailable'
 fi
+hermes_desktop_app=""
+if [ -f "$HOME/.local/state/mana/installation/hermes-desktop.app-path" ]; then
+    hermes_desktop_app="$(cat "$HOME/.local/state/mana/installation/hermes-desktop.app-path")"
+else
+    for app in /Applications/*.app; do
+        [ -d "$app" ] || continue
+        bundle_id="$(/usr/bin/defaults read "$app/Contents/Info.plist" CFBundleIdentifier 2>/dev/null || true)"
+        case "$bundle_id" in
+            com.nousresearch.hermes-bundled|com.nousresearch.hermes-bundled-canary)
+                hermes_desktop_app="$app"
+                break
+                ;;
+        esac
+    done
+fi
+if [ -n "$hermes_desktop_app" ] \
+    && app_version="$(/usr/bin/defaults read "$hermes_desktop_app/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null)"; then
+    row 'Hermes Desktop' "$app_version"
+else
+    row 'Hermes Desktop' 'not installed / metadata unavailable'
+fi
 
 section 'Nix Packages (User Profile)'
 nix_packages "/etc/profiles/per-user/$(id -un)" 'User packages'

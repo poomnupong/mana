@@ -19,6 +19,43 @@ for invalid in 'container CLI version unknown (commit: a9a62e2)' 'container CLI 
 done
 printf 'PASS bootstrap parses release versions and rejects unknown formats\n'
 
+. "$REPO_DIR/libexec/mana/hermes-desktop"
+curl() {
+    local url="${@: -1}"
+    case "$url" in
+        *api.github.com/repos/poomnupong/mana/releases/tags/*) return 22 ;;
+        *api.github.com/repos/NousResearch/hermes-agent/releases/latest)
+            printf '{"draft":false,"prerelease":false,"tag_name":"v0.23.3"}\n' ;;
+        *releases/darwin/stable/stable-mac.yml)
+            printf '{"version":"0.22.0","files":[{"url":"https://example.invalid/Hermes-stable-mac-arm64.dmg","sha512":"eA==","size":42}]}\n' ;;
+        *releases/darwin/canary/canary-mac.yml)
+            printf '{"version":"0.23.3+canary.20261120T064609Z","files":[{"url":"https://example.invalid/Hermes-0.23.3-mac-arm64.dmg","sha512":"eA==","size":42}]}\n' ;;
+        *) return 99 ;;
+    esac
+}
+export -f curl
+desktop_info="$(release_info)"
+[[ "$desktop_info" == $'canary\t0.23.3+canary.20261120T064609Z\t'* ]]
+[[ "$desktop_info" == *'official' ]]
+printf 'PASS Hermes Desktop chooses a matching bundled canary when stable lags\n'
+
+curl() {
+    local url="${@: -1}"
+    case "$url" in
+        *api.github.com/repos/poomnupong/mana/releases/tags/*)
+            printf '{"assets":[{"name":"HermesBundled-0.23.3-mac-arm64.dmg","browser_download_url":"https://example.invalid/internal.dmg","size":42},{"name":"HermesBundled-0.23.3-mac-arm64.dmg.sha512","browser_download_url":"https://example.invalid/internal.sha512"}]}\n' ;;
+        *api.github.com/repos/NousResearch/hermes-agent/releases/latest)
+            printf '{"draft":false,"prerelease":false,"tag_name":"v0.23.3"}\n' ;;
+        *internal.sha512) printf '%0128d  internal.dmg\n' 0 ;;
+        *) return 99 ;;
+    esac
+}
+export -f curl
+desktop_info="$(release_info)"
+[[ "$desktop_info" == $'mana\t0.23.3\t'* ]]
+[[ "$desktop_info" == *$'\tinternal-ad-hoc\thex' ]]
+printf 'PASS Hermes Desktop prefers an exact internal stable package\n'
+
 pgrep() { return 1; }
 lsof() { return 1; }
 open() { printf 'mock app launch\n'; }

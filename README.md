@@ -4,7 +4,8 @@
 
 Nix manages the system and shell, Homebrew supplies declared GUI apps, the
 official oMLX app serves local models, and Hermes runs inside an Apple
-`container` microVM with search, browser tools, and a web dashboard.
+`container` microVM with search, browser tools, and a web dashboard. Mana also
+installs the official bundled Hermes Desktop client.
 
 Requires Apple silicon and macOS 26+. Models are downloaded separately.
 
@@ -23,8 +24,8 @@ cd ~/repo/mana
 ```
 
 Bootstrap installs missing prerequisites, reconciles Nix/Homebrew, checks the
-latest Apple container and stable oMLX releases, seeds local settings, and
-starts Hermes. Persistent data is retained; bootstrap reconciles Mana-owned
+latest Apple container, oMLX, and Hermes Desktop releases, seeds local settings,
+and starts Hermes. Persistent data is retained; bootstrap reconciles Mana-owned
 settings, including machine identity, oMLX bind/context settings, and shared keys.
 See [bootstrap behavior](docs/operations.md#bootstrap-behavior) before rerunning it
 with customized settings.
@@ -58,12 +59,13 @@ and restart Hermes. Web search and browsing still use the network.
 | `mana services` | Review managed services, dependencies, and other Apple containers |
 | `mana services <action> <name>` | `status`, `start`, `stop`, `restart`, or `logs` |
 | `mana doctor [--fix [--yes]]` | Diagnose; repair with warning/consent and a final health recheck |
-| `mana rebuild` | Apply local Nix changes and enforce the declared Homebrew inventory; no version-upgrade step |
-| `mana update [--no-flake] [--no-brew]` | Update Nix inputs, Homebrew versions, and stable oMLX, then restart oMLX |
+| `mana rebuild` | Apply local Nix/Homebrew changes and reconcile Hermes Desktop without updating other channels |
+| `mana update [--no-flake] [--no-brew]` | Update Nix inputs, Homebrew, oMLX, and Hermes Desktop, then restart oMLX |
 | `mana bootstrap` | Reconcile the workstation, including installing/updating Apple container |
 | `mana omlx <command>` | App installation/update, lifecycle, status, logs, model IDs, and API key |
+| `mana hermes-desktop <command>` | Install, upgrade, or inspect the official bundled Hermes Desktop client |
 | `mana hermes [command]` | Bare command opens chat; also `up`, `down`, `restart`, `rebuild`, `status`, `dashboard`, `logs` |
-| `mana uninstall [component]` | Show help by default; select `hermes`, `omlx`, `container`, or `all` for warned, confirmed removal |
+| `mana uninstall [component]` | Show help by default; select `hermes`, `hermes-desktop`, `omlx`, `container`, or `all` |
 
 `mana version` reads local metadata without installing, updating, or starting
 anything. It includes the Mana Git revision (with `-dirty` for tracked edits),
@@ -102,6 +104,7 @@ authentication gate is responding.
 | System, CLI tools, shell, login startup | [darwin.nix](darwin.nix), [home.nix](home.nix), [flake.lock](flake.lock) | Nix / nix-darwin / Home Manager |
 | GUI apps, Copilot CLI, and any Brew formulae | `homebrew.casks` / `homebrew.brews` in [darwin.nix](darwin.nix) | Declarative Homebrew activation |
 | oMLX app | [libexec/mana/omlx](libexec/mana/omlx) | Official signed DMG; app owns its server |
+| Hermes Desktop | [libexec/mana/hermes-desktop](libexec/mana/hermes-desktop) | Official signed complete DMG; source version tracks latest stable |
 | Apple container runtime | [libexec/mana/bootstrap](libexec/mana/bootstrap) | Official package; user-scoped runtime |
 | Hermes | [hermes/Dockerfile](hermes/Dockerfile), [hermes/run.sh](hermes/run.sh) | Mana recipe and Apple container |
 | Model conversion tools | [modelops/pyproject.toml](modelops/pyproject.toml), [modelops/uv.lock](modelops/uv.lock) | Isolated `uv` environment |
@@ -116,6 +119,16 @@ and VS Code (`visual-studio-code`) are declared as Homebrew casks. Copilot CLI i
 not also installed through Home Manager, so Homebrew owns its updates. The
 deprecated Homebrew `copilot` formula is AWS Copilot, not GitHub Copilot.
 
+Hermes Desktop is deliberately not installed through Homebrew. Mana downloads a
+complete DMG so Defender does not depend on the thin `Hermes-Setup` app to fetch
+and build extensions or a runtime afterward. Mana first checks for an exact
+source-version build in the `poomnupong/mana` `hermes-desktop-v<version>` release.
+That internal package is ad-hoc code-signed and SHA-512 verified but is not
+notarized; otherwise Mana prefers the official signed stable bundle. If that feed trails the latest stable
+Hermes Agent runtime, Mana uses the official signed canary bundle only when its
+source version exactly matches the latest stable runtime. The package version
+and channel are recorded privately for later reconciliation.
+
 `mana update` does not update Apple container, Hermes images, or modelops
 dependencies. Use bootstrap for the runtime, `mana hermes rebuild` for a new
 Hermes image, and the [modelops workflow](modelops/README.md) for Python packages.
@@ -123,8 +136,9 @@ Hermes image, and the [modelops workflow](modelops/README.md) for Python package
 
 This is an installation recipe with **partial version pinning**, not a bit-for-bit
 reproducible machine image. Nix and modelops have lockfiles; Brew releases, oMLX,
-Apple container, and upstream Hermes image/build dependencies follow moving
-channels. Review updates before relying on them for unattended workloads.
+Apple container, Hermes Desktop, and upstream Hermes image/build dependencies
+follow moving channels. Review updates before relying on them for unattended
+workloads.
 
 ## State And Recovery
 
@@ -135,6 +149,7 @@ channels. Review updates before relying on them for unattended workloads.
 | Memories and exchanged files | gitignored `hermes/data/` and `hermes/workspace/` | Yes |
 | Sessions, plugins, cron, caches | `hermes-data` named volume | Yes |
 | oMLX settings, key, and models | `~/.omlx/` | Yes |
+| Hermes Desktop package receipts | `~/.local/state/mana/installation/` | Yes |
 | Disposable Hermes root filesystem | Apple container storage | No, on Hermes rebuild |
 
 Rebuild is **not a clean-state or incident-recovery reset**. Persistent plugins,
@@ -142,9 +157,9 @@ configuration, and writable bind mounts survive. See [operations](docs/operation
 for backup, troubleshooting, and explicit purge behavior.
 
 Hermes starts at login through Home Manager. Service stop/start commands affect
-the current session; change the Nix launch agent to change login policy. Optional
-LM Studio is installed, but Mana does not control its server. The local Ollama
-app is not installed; the optional Ollama Cloud fallback needs no local app.
+the current session; change the Nix launch agent to change login policy. LM Studio
+is not installed. The local Ollama app is not installed; the optional Ollama Cloud
+fallback needs no local app.
 There are no ComfyUI or Open-WebUI service definitions in this repository.
 
 ## Development

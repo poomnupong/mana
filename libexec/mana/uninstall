@@ -9,9 +9,10 @@
 # or Hermes with `mana hermes rebuild`. Nix activation alone does not reinstall
 # imperative components. Retained data is not sanitized by reinstalling:
 #   mana uninstall omlx        # remove the app, retain models/settings
+#   mana uninstall hermes-desktop # remove the app, retain Hermes user data
 #   mana omlx install          # reinstall the app using those settings
 #
-# Usage: mana uninstall [help|hermes|omlx|container|all] [flags]
+# Usage: mana uninstall [help|hermes|hermes-desktop|omlx|container|all] [flags]
 #   mana uninstall             Show these options; change nothing.
 #   mana uninstall help        Explain removal, warnings and retained data.
 #
@@ -19,12 +20,14 @@
 #   all         Remove Mana-owned manifest entries, configuration and installations.
 #               Preserve pre-existing/shared software and unknown ownership.
 #   omlx        Stop + remove /Applications/oMLX.app. Keeps ~/.omlx by default.
+#   hermes-desktop Remove the Mana-installed Hermes Desktop app; keep its user data.
 #   hermes      Stop + delete container + remove toolbox image.
 #               Keeps hermes-data and host files (.env, config, memories, workspace).
 #   container   Apple container runtime via /usr/local/bin/uninstall-container.sh.
 #
 # Warnings:
 #   hermes      Interrupts chat/dashboard/search/browser. Login startup remains.
+#   hermes-desktop Removes the selected native desktop frontend; user data remains.
 #   omlx        Stops local inference; clients lose access to served models.
 #   container   Affects ALL Apple container workloads, not just Mana.
 #   all         Stops Mana services and removes managed packages/shell/startup.
@@ -88,8 +91,8 @@ for arg in "$@"; do
     esac
 done
 case "$COMPONENT" in
-    all|omlx|hermes|container) ;;
-    *) die "Choose hermes, omlx, container or all before flags; see 'mana uninstall help'." ;;
+    all|omlx|hermes|hermes-desktop|container) ;;
+    *) die "Choose hermes, hermes-desktop, omlx, container or all before flags; see 'mana uninstall help'." ;;
 esac
 if [ "$KEEP_MODELS" -eq 1 ] || [ "$KEEP_CONFIG" -eq 1 ]; then
     [ "$PURGE" -eq 1 ] && { [ "$COMPONENT" = all ] || [ "$COMPONENT" = omlx ]; } \
@@ -222,6 +225,51 @@ uninstall_hermes() {
     log "Hermes uninstall $([ "$DRY_RUN" -eq 1 ] && echo 'planned (dry-run)' || echo 'complete'). Reinstall with: mana hermes rebuild"
 }
 
+# ── Hermes Desktop ───────────────────────────────────────
+uninstall_hermes_desktop() {
+    local state app="" bundle=""
+    state="$(mana_state_dir)"
+    if [ -f "$state/hermes-desktop.app-path" ]; then
+        app="$(cat "$state/hermes-desktop.app-path")"
+    else
+        for candidate in /Applications/*.app; do
+            [ -d "$candidate" ] || continue
+            bundle="$(/usr/bin/defaults read "$candidate/Contents/Info.plist" CFBundleIdentifier 2>/dev/null || true)"
+            case "$bundle" in
+                com.nousresearch.hermes-bundled|com.nousresearch.hermes-bundled-canary)
+                    app="$candidate"
+                    break
+                    ;;
+            esac
+        done
+    fi
+    case "$app" in
+        /Applications/*.app) ;;
+        *) die "Refusing to remove an unexpected Hermes Desktop path: $app" ;;
+    esac
+    log "Planning Hermes Desktop uninstall:"
+    warn "The desktop app will be removed; Hermes profiles, configuration and sessions are retained."
+    echo "   - remove $app"
+    echo "   - keep Hermes Desktop user data"
+    confirm "Proceed with Hermes Desktop uninstall?"
+
+    if [ -d "$app" ]; then
+        bundle="$(/usr/bin/defaults read "$app/Contents/Info.plist" CFBundleIdentifier 2>/dev/null || true)"
+        if pgrep -f '/Hermes.*\.app/' >/dev/null 2>&1; then
+            run /usr/bin/osascript -e "tell application id \"$bundle\" to quit"
+        fi
+        if [ -w /Applications ]; then
+            run rm -rf "$app"
+        else
+            run sudo rm -rf "$app"
+        fi
+    else
+        warn "Hermes Desktop is not installed — nothing to remove."
+    fi
+    run rm -f "$state/hermes-desktop.version" "$state/hermes-desktop.channel" "$state/hermes-desktop.app-path"
+    log "Hermes Desktop uninstall $([ "$DRY_RUN" -eq 1 ] && echo 'planned (dry-run)' || echo 'complete'). Reinstall with: mana rebuild"
+}
+
 # ── container (Apple runtime) ────────────────────────────
 uninstall_container() {
     local script="/usr/local/bin/uninstall-container.sh"
@@ -339,6 +387,11 @@ uninstall_all() {
     else
         warn "Keeping pre-existing or unrecorded oMLX."
     fi
+    if [ -f "$state/hermes-desktop.installed" ]; then
+        uninstall_hermes_desktop
+    else
+        warn "Keeping pre-existing or unrecorded Hermes Desktop."
+    fi
     if [ -f "$state/casks.installed" ] && command -v brew >/dev/null 2>&1; then
         inventory="$(brew list --cask -1)"
         while IFS= read -r cask; do
@@ -454,6 +507,7 @@ case "$COMPONENT" in
     all)       uninstall_all ;;
     omlx)      uninstall_omlx ;;
     hermes)    uninstall_hermes ;;
+    hermes-desktop) uninstall_hermes_desktop ;;
     container) uninstall_container ;;
     *) die "Unknown component '$COMPONENT'. Valid: omlx, hermes, container." ;;
 esac

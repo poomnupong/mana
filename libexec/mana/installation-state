@@ -16,6 +16,20 @@ mana_home_files() {
         Library/LaunchAgents/org.nix-community.home.mana-hermes.plist
 }
 
+mana_has_hermes_desktop() {
+    local app bundle
+    for app in /Applications/*.app; do
+        [ -d "$app" ] || continue
+        bundle="$(/usr/bin/defaults read "$app/Contents/Info.plist" CFBundleIdentifier 2>/dev/null || true)"
+        case "$bundle" in
+            com.nousresearch.hermes-bundled|com.nousresearch.hermes-bundled-canary)
+                return 0
+                ;;
+        esac
+    done
+    return 1
+}
+
 mana_has_configuration() {
     local agent="$HOME/Library/LaunchAgents/org.nix-community.home.mana-hermes.plist"
     { [ -f "$agent" ] && grep -qF '/hermes/run.sh' "$agent"; } \
@@ -37,6 +51,13 @@ mana_capture_baseline() (
             echo "Mana installation state belongs to another checkout; use that checkout." >&2
             return 1
         }
+        if [ ! -f "$state/hermes-desktop.before" ]; then
+            if mana_has_hermes_desktop; then
+                printf 'present\n' > "$state/hermes-desktop.before"
+            else
+                printf 'absent\n' > "$state/hermes-desktop.before"
+            fi
+        fi
         return 0
     fi
     parent="${state%/*}"
@@ -52,14 +73,15 @@ mana_capture_baseline() (
     else
         printf 'recorded\n' > "$staging/baseline"
     fi
-    for tool in nix brew container omlx; do
+    for tool in nix brew container omlx hermes-desktop; do
         if [ "$(cat "$staging/baseline")" = legacy ]; then
             printf 'unknown\n' > "$staging/$tool.before"
         elif command -v "$tool" >/dev/null 2>&1 \
             || { [ "$tool" = nix ] && [ -d /nix ]; } \
             || { [ "$tool" = brew ] && { [ -x /opt/homebrew/bin/brew ] || [ -x /usr/local/bin/brew ]; }; } \
             || { [ "$tool" = container ] && [ -x /usr/local/bin/uninstall-container.sh ]; } \
-            || { [ "$tool" = omlx ] && [ -d /Applications/oMLX.app ]; }; then
+            || { [ "$tool" = omlx ] && [ -d /Applications/oMLX.app ]; } \
+            || { [ "$tool" = hermes-desktop ] && mana_has_hermes_desktop; }; then
             printf 'present\n' > "$staging/$tool.before"
         else
             printf 'absent\n' > "$staging/$tool.before"
@@ -135,6 +157,10 @@ mana_record_install() {
     local state
     state="$(mana_state_dir)"
     [ -d "$state" ] || return 0
+    [ -f "$state/$1.before" ] || {
+        echo "Warning: cannot record ownership for $1; its original-state baseline is unavailable." >&2
+        return 0
+    }
     if [ "$(cat "$state/$1.before")" = absent ]; then
         : > "$state/$1.installed"
     fi

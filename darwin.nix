@@ -43,7 +43,7 @@
       "visual-studio-code"
       "copilot-cli"
       "github-copilot-app"
-      "lm-studio"
+      # "lm-studio" # Disabled: Hermes Desktop supplies the local desktop client.
       "appcleaner"
       "google-gemini"
     ];

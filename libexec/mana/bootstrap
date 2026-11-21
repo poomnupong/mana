@@ -11,10 +11,11 @@
 #   5. Install Homebrew                     (skip if `brew` present)
 #   6. Apply nix-darwin flake               (always — picks up local changes)
 #   7. Install/upgrade Apple `container`    (latest release from GitHub)
-#   8. Install/configure official oMLX app  (latest stable DMG from GitHub)
-#   9. Seed hermes/.env from .env.example   (skip if .env exists)
-#   9b. Seed dashboard basic-auth creds     (skip if already set)
-#  10. Start/restart Hermes                 (build only if image is missing)
+#  8. Install/configure official oMLX app  (latest stable DMG from GitHub)
+#  9. Install bundled Hermes Desktop       (latest stable channel package)
+#  10. Seed hermes/.env from .env.example  (skip if .env exists)
+#  10b. Seed dashboard basic-auth creds    (skip if already set)
+#  11. Start/restart Hermes                (build only if image is missing)
 #
 # Usage: ./bin/mana bootstrap   (on a fresh Mac, before bin/ is on PATH)
 #        mana bootstrap         (afterwards — bin/ is added to PATH by home.nix)
@@ -209,6 +210,7 @@ else
     sudo nix run nix-darwin#darwin-rebuild -- switch --flake "path:$flake_source"
 fi
 mana_record_casks
+"$REPO_DIR/libexec/mana/hermes-desktop" install
 
 # ── 7. Apple `container` runtime (install or upgrade) ────
 # Apple's container .pkg ships /usr/local/bin/update-container.sh for

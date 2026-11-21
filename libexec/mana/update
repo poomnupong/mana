@@ -1,8 +1,8 @@
 #!/bin/bash
-# mana — update Nix, Homebrew, and the stable oMLX app
+# mana — update Nix, Homebrew, oMLX, and Hermes Desktop
 #
 # This upgrades Homebrew visibly before nix-darwin activation, updates the
-# flake, and then updates the official oMLX app from its stable DMG channel.
+# flake, then updates the official oMLX and bundled Hermes Desktop packages.
 #
 # Usage: mana update [--no-flake] [--no-brew]
 #   --no-flake   skip `nix flake update` (rebuild against the pinned lock)
@@ -87,6 +87,7 @@ else
     sudo nix run nix-darwin#darwin-rebuild -- switch --flake "path:$flake_source"
 fi
 mana_record_casks
+"$REPO_DIR/libexec/mana/hermes-desktop" upgrade
 
 # ── 4. Official oMLX app ─────────────────────────────────
 log "Checking the stable oMLX app channel..."
@@ -94,4 +95,4 @@ log "Checking the stable oMLX app channel..."
 "$REPO_DIR/libexec/mana/omlx" restart \
     || die "Dependencies updated, but oMLX restart failed. Run 'mana doctor'."
 
-printf "\n\033[1;32mUpdate complete.\033[0m  Verify oMLX with: mana omlx status\n"
+printf "\n\033[1;32mUpdate complete.\033[0m  Verify with: mana omlx status; mana hermes-desktop status\n"
