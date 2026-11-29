@@ -8,9 +8,10 @@ mana doctor
 mana doctor --fix
 ```
 
-`doctor --fix` warns and asks for confirmation before it may install oMLX, remove
-legacy Nix/Brew services, terminate a conflicting listener on port 8000, or restart
-oMLX/Hermes. Use `--fix --yes` only when that disruption is acceptable. It reruns
+`doctor --fix` warns and asks for confirmation before it may install/restart
+oMLX and native companions, remove legacy Nix/Brew services, terminate a
+conflicting listener on port 8000, or restart Hermes. Use `--fix --yes` only when
+that disruption is acceptable. It reruns
 report-only checks afterward and exits nonzero if issues remain. It never purges
 models, named volumes, or host files.
 
@@ -26,6 +27,48 @@ Runtime restart affects all Apple containers, not just Hermes. It snapshots the
 running IDs before stopping and restores those IDs after startup. Previously
 stopped containers stay stopped. Services installed outside Mana are visible but
 remain the responsibility of their own installation recipes.
+
+## Native macOS Companions
+
+Mana owns two host-native, user-scoped LaunchAgents. Both bind only to the Mac's
+Tailscale IPv4 address and have no application authentication:
+
+- `mana hermes-ocr` controls Apple Vision OCR at `:8765`.
+- `mana immich-ml` controls pinned Immich 3.4.2 CoreML inference at `:3003`.
+
+```bash
+mana services status hermes-ocr
+mana services restart immich-ml
+mana hermes-ocr status
+mana hermes-ocr smoke-test
+mana immich-ml sync-models
+mana immich-ml status
+mana immich-ml logs
+```
+
+`mana bootstrap`, `mana rebuild`, and `mana update` reconcile both services after
+the Nix toolchain is active. If Tailscale is installed but not logged in, source
+configuration can still build, but service installation is deferred. Log in to
+Tailscale and run `mana doctor --fix`; the doctor reports the missing address
+instead of publishing a loopback, wildcard, or stale bind.
+
+Hermes OCR is built from [the tracked Swift package](../packages/hermes-macos-ocr)
+with Apple Vision/ImageIO. Immich uses the pinned upstream
+`b6b4b80df113656bfa4872cab31c7319e89438a9`, its frozen uv lock, and immutable
+Hugging Face revisions from
+[the package installer](../packages/immich-macos-ml/scripts/install-macos.sh).
+The installer verifies `CoreMLExecutionProvider`, then atomically replaces the
+LaunchAgent and model cache. A compatible existing cache with a valid
+`models.manifest.json` is adopted in place, preserving downloaded weights and
+generated CoreML graphs. Fresh installations download the three pinned models
+once; LaunchAgent/model replacement rolls back together on failure.
+
+These LaunchAgents run under the desktop user's authority. Tailscale admission
+and account ACLs are the network boundary. Mana verifies a 100.64.0.0/10 bind,
+but it cannot prove an account-wide Tailscale policy. `mana immich-ml smoke-test`
+uses the managed endpoint and requires
+`IMMICH_ML_SMOKE_FACE_IMAGE`; `mana hermes-ocr smoke-test` uses an isolated
+18765 listener and does not restart the live OCR LaunchAgent.
 
 For a VM startup error before Hermes executes:
 
@@ -108,6 +151,7 @@ Bootstrap is a reconcile operation, not a promise to leave existing settings unt
 | Models, memories, workspace, named volume | Retains existing data |
 | Services and dependencies | Reconciles Nix/Brew inventory, checks runtime/app releases, and restarts oMLX/Hermes |
 | Hermes Desktop | Resolves the latest stable runtime, prefers its stable bundle, and uses a source-matching bundled canary only when needed |
+| Native companions | Builds/verifies pinned native sources, adopts compatible data, and reconciles Tailscale-bound LaunchAgents; defers while logged out |
 
 `mana rebuild` is the narrower choice for local Nix edits. `mana hermes restart`
 reloads Hermes configuration without updating its image; a missing image is built

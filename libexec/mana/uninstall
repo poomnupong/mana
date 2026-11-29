@@ -10,9 +10,10 @@
 # imperative components. Retained data is not sanitized by reinstalling:
 #   mana uninstall omlx        # remove the app, retain models/settings
 #   mana uninstall hermes-desktop # remove the app, retain Hermes user data
+#   mana uninstall immich-ml       # stop/remove the LaunchAgent, retain models/source
 #   mana omlx install          # reinstall the app using those settings
 #
-# Usage: mana uninstall [help|hermes|hermes-desktop|omlx|container|all] [flags]
+# Usage: mana uninstall [help|hermes|hermes-desktop|hermes-ocr|immich-ml|omlx|container|all] [flags]
 #   mana uninstall             Show these options; change nothing.
 #   mana uninstall help        Explain removal, warnings and retained data.
 #
@@ -21,6 +22,8 @@
 #               Preserve pre-existing/shared software and unknown ownership.
 #   omlx        Stop + remove /Applications/oMLX.app. Keeps ~/.omlx by default.
 #   hermes-desktop Remove the Mana-installed Hermes Desktop app; keep its user data.
+#   hermes-ocr  Stop/remove its LaunchAgent and binary; retain logs/backups.
+#   immich-ml   Stop/remove its LaunchAgent; retain pinned source/models/logs.
 #   hermes      Stop + delete container + remove toolbox image.
 #               Keeps hermes-data and host files (.env, config, memories, workspace).
 #   container   Apple container runtime via /usr/local/bin/uninstall-container.sh.
@@ -28,6 +31,8 @@
 # Warnings:
 #   hermes      Interrupts chat/dashboard/search/browser. Login startup remains.
 #   hermes-desktop Removes the selected native desktop frontend; user data remains.
+#   hermes-ocr  Interrupts native OCR requests to the Mac.
+#   immich-ml   Interrupts CoreML offload; Paladin may fall back locally.
 #   omlx        Stops local inference; clients lose access to served models.
 #   container   Affects ALL Apple container workloads, not just Mana.
 #   all         Stops Mana services and removes managed packages/shell/startup.
@@ -37,7 +42,8 @@
 #
 # Flags:
 #   --purge        Also delete user data (all: includes Hermes host data;
-#                  omlx: ~/.omlx; hermes: hermes-data
+#                  omlx: ~/.omlx; hermes: hermes-data; immich-ml: source/models;
+#                  hermes-ocr: installed binary/backups; logs are removed too
 #                  volume; container: pass -d instead of -k).
 #   --keep-models  (all/omlx, with --purge) spare ~/.omlx/models/ (the weights).
 #   --keep-config  (all/omlx, with --purge) spare settings.json + model_settings.json.
@@ -91,8 +97,8 @@ for arg in "$@"; do
     esac
 done
 case "$COMPONENT" in
-    all|omlx|hermes|hermes-desktop|container) ;;
-    *) die "Choose hermes, hermes-desktop, omlx, container or all before flags; see 'mana uninstall help'." ;;
+    all|omlx|hermes|hermes-desktop|hermes-ocr|immich-ml|container) ;;
+    *) die "Choose hermes, hermes-desktop, hermes-ocr, immich-ml, omlx, container or all before flags; see 'mana uninstall help'." ;;
 esac
 if [ "$KEEP_MODELS" -eq 1 ] || [ "$KEEP_CONFIG" -eq 1 ]; then
     [ "$PURGE" -eq 1 ] && { [ "$COMPONENT" = all ] || [ "$COMPONENT" = omlx ]; } \
@@ -270,6 +276,41 @@ uninstall_hermes_desktop() {
     log "Hermes Desktop uninstall $([ "$DRY_RUN" -eq 1 ] && echo 'planned (dry-run)' || echo 'complete'). Reinstall with: mana rebuild"
 }
 
+# ── native companion services ─────────────────────────────
+uninstall_companion() {
+    local name="$1" app_dir="" cache_dir="" log_file=""
+    case "$name" in
+        hermes-ocr)
+            app_dir="$HOME/Library/Application Support/Paladin OCR"
+            log_file="$HOME/Library/Logs/paladin-ocr.log"
+            ;;
+        immich-ml)
+            app_dir="$HOME/Library/Application Support/Paladin Immich ML"
+            cache_dir="$HOME/Library/Caches/Paladin Immich ML"
+            log_file="$HOME/Library/Logs/paladin-immich-ml.log"
+            ;;
+        *) die "Unknown companion service: $name" ;;
+    esac
+    log "Planning $name uninstall:"
+    warn "Removing $name interrupts the native companion endpoint until it is reinstalled."
+    echo "   - stop and remove com.paladin.$name LaunchAgent"
+    if [ "$PURGE" -eq 1 ]; then
+        echo "   - permanently delete $app_dir"
+        [ -z "$cache_dir" ] || echo "   - permanently delete $cache_dir"
+        echo "   - remove $log_file"
+    else
+        echo "   - retain installed source/models/logs for adoption or recovery"
+    fi
+    confirm "Proceed with $name uninstall?"
+    run "$REPO_DIR/libexec/mana/$name" uninstall
+    if [ "$PURGE" -eq 1 ]; then
+        run rm -rf "$app_dir"
+        [ -z "$cache_dir" ] || run rm -rf "$cache_dir"
+        run rm -f "$log_file"
+    fi
+    log "$name uninstall $([ "$DRY_RUN" -eq 1 ] && echo 'planned (dry-run)' || echo 'complete'). Reinstall with: mana $name install"
+}
+
 # ── container (Apple runtime) ────────────────────────────
 uninstall_container() {
     local script="/usr/local/bin/uninstall-container.sh"
@@ -308,7 +349,7 @@ uninstall_all() {
     warn "Full uninstall stops Mana services and removes managed packages, shell configuration and login startup."
     [ "$PURGE" -eq 0 ] || warn "--purge permanently deletes eligible Mana data; back up anything valuable before confirming."
     echo "   - disable Mana login startup and remove its Nix/Home Manager configuration"
-    echo "   - remove Hermes container/image and Mana-installed oMLX"
+    echo "   - remove Hermes container/image, Mana-installed oMLX, and Mana-owned native companions"
     echo "   - remove only recorded Mana-installed Homebrew casks and shared tools"
     echo "   - keep the repository; $([ "$PURGE" -eq 1 ] && echo 'DELETE Mana data (--purge)' || echo 'retain models, settings, memories and sessions')"
     if [ "$baseline" = recorded ]; then
@@ -374,6 +415,13 @@ uninstall_all() {
         fi
     fi
     uninstall_hermes
+    for companion in hermes-ocr immich-ml; do
+        if [ -f "$state/$companion.installed" ]; then
+            uninstall_companion "$companion"
+        else
+            warn "Keeping pre-existing or unrecorded $companion."
+        fi
+    done
     if [ -f "$state/omlx.installed" ]; then
         if [ "$baseline" = recorded ] && [ "$(cat "$state/omlx-data.before")" = present ]; then
             warn "Keeping pre-existing oMLX data, even with --purge."
@@ -508,6 +556,8 @@ case "$COMPONENT" in
     omlx)      uninstall_omlx ;;
     hermes)    uninstall_hermes ;;
     hermes-desktop) uninstall_hermes_desktop ;;
+    hermes-ocr) uninstall_companion hermes-ocr ;;
+    immich-ml) uninstall_companion immich-ml ;;
     container) uninstall_container ;;
-    *) die "Unknown component '$COMPONENT'. Valid: omlx, hermes, container." ;;
+    *) die "Unknown component '$COMPONENT'." ;;
 esac

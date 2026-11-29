@@ -82,10 +82,12 @@
           'bootstrap:set up or reconcile the complete workstation'
           'rebuild:apply the current Nix configuration'
           'update:update Nix, Homebrew, and the stable oMLX app'
-          'doctor:check oMLX and Hermes and optionally repair services'
+          'doctor:check all managed services and optionally repair them'
           'services:review and control managed services and Apple containers'
           'omlx:install, update, and control the oMLX app/server'
           'hermes-desktop:install or inspect the bundled Hermes Desktop app'
+          'hermes-ocr:install, test, and control Apple Vision OCR'
+          'immich-ml:install, sync, test, and control Immich CoreML ML'
           'hermes:control or chat with the Hermes container'
           'uninstall:review removal options or uninstall selected components'
           'help:show command help'
@@ -106,6 +108,14 @@
             subcommands=(status install upgrade)
             _describe 'Hermes Desktop command' subcommands
             ;;
+          hermes-ocr)
+            subcommands=(status install start stop restart logs smoke-test)
+            _describe 'Hermes OCR command' subcommands
+            ;;
+          immich-ml)
+            subcommands=(status install sync-models start stop restart logs smoke-test)
+            _describe 'Immich ML command' subcommands
+            ;;
           omlx)
             subcommands=(status install upgrade start stop restart logs models key)
             _describe 'oMLX command' subcommands
@@ -115,7 +125,7 @@
               subcommands=(list status start stop restart logs)
               _describe 'service action' subcommands
             elif (( CURRENT == 4 )); then
-              subcommands=(omlx hermes container 'container\:hermes-agent')
+              subcommands=(omlx hermes-ocr immich-ml hermes container 'container\:hermes-agent')
               _describe 'service (or container:<id>)' subcommands
             else
               _arguments '--yes[confirm runtime-wide interruption]'
@@ -123,7 +133,7 @@
             ;;
           uninstall)
             if (( CURRENT == 3 )); then
-              subcommands=(help hermes omlx container all)
+              subcommands=(help hermes hermes-desktop hermes-ocr immich-ml omlx container all)
               _describe 'component' subcommands
             else
               _arguments '--purge[also delete Mana data]' \

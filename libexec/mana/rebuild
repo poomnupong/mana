@@ -48,3 +48,9 @@ mana_record_casks
 # thin website installer, this complete package does not build or download the
 # agent runtime after launch.
 "$REPO_DIR/libexec/mana/hermes-desktop" install
+
+# Reconcile native services after Nix has supplied their CLI toolchain. If
+# Tailscale has no active IPv4 address, each service defers with guidance rather
+# than making bootstrap/rebuild fail or publishing an invalid bind.
+"$REPO_DIR/libexec/mana/hermes-ocr" reconcile
+"$REPO_DIR/libexec/mana/immich-ml" reconcile

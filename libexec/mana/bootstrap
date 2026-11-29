@@ -13,9 +13,10 @@
 #   7. Install/upgrade Apple `container`    (latest release from GitHub)
 #  8. Install/configure official oMLX app  (latest stable DMG from GitHub)
 #  9. Install bundled Hermes Desktop       (latest stable channel package)
-#  10. Seed hermes/.env from .env.example  (skip if .env exists)
-#  10b. Seed dashboard basic-auth creds    (skip if already set)
-#  11. Start/restart Hermes                (build only if image is missing)
+# 10. Reconcile native companion services (defer if Tailscale is logged out)
+# 11. Seed hermes/.env from .env.example  (skip if .env exists)
+# 11b. Seed dashboard basic-auth creds    (skip if already set)
+# 12. Start/restart Hermes                (build only if image is missing)
 #
 # Usage: ./bin/mana bootstrap   (on a fresh Mac, before bin/ is on PATH)
 #        mana bootstrap         (afterwards — bin/ is added to PATH by home.nix)
@@ -368,7 +369,12 @@ log "Starting/restarting oMLX"
 
 omlx_key="$key"
 
-# ── 9. hermes/.env ───────────────────────────────────────
+# ── 10. Native companion services ────────────────────────
+log "Reconciling native macOS companion services..."
+"$REPO_DIR/libexec/mana/hermes-ocr" reconcile
+"$REPO_DIR/libexec/mana/immich-ml" reconcile
+
+# ── 11. hermes/.env ──────────────────────────────────────
 if [ ! -f "$REPO_DIR/hermes/.env" ]; then
     log "Creating hermes/.env from .env.example"
     cp "$REPO_DIR/hermes/.env.example" "$REPO_DIR/hermes/.env"
@@ -394,7 +400,7 @@ if [ "$current_key" != "$omlx_key" ]; then
     rm -f "$REPO_DIR/hermes/.env.bak"
 fi
 
-# ── 9b. Dashboard basic-auth credentials (browser GUI) ───
+# ── 11b. Dashboard basic-auth credentials (browser GUI) ──
 # The container runs `hermes dashboard` bound to 0.0.0.0, which engages
 # Hermes' auth gate — without credentials it fails closed. Seed a readable
 # password + a stable signing secret once, then leave them alone. Published
@@ -422,7 +428,7 @@ seed_env_if_empty HERMES_DASHBOARD_BASIC_AUTH_SECRET   "$(openssl rand -base64 3
 dash_user="$(grep -E '^HERMES_DASHBOARD_BASIC_AUTH_USERNAME=' "$envf" | head -1 | cut -d= -f2-)"
 dash_pass="$(grep -E '^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=' "$envf" | head -1 | cut -d= -f2-)"
 
-# ── 10. Hermes container ─────────────────────────────────
+# ── 12. Hermes container ─────────────────────────────────
 log "Starting/restarting Hermes container..."
 "$REPO_DIR/hermes/run.sh" restart
 

@@ -1,0 +1,41 @@
+#!/bin/bash
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO_DIR/libexec/mana/installation-state"
+. "$REPO_DIR/libexec/mana/macos-companion-common"
+
+COMPANION_NAME=hermes-ocr
+COMPANION_LABEL=com.paladin.hermes-ocr
+COMPANION_PORT=8765
+COMPANION_PLIST="$HOME/Library/LaunchAgents/$COMPANION_LABEL.plist"
+COMPANION_LOG="$HOME/Library/Logs/paladin-ocr.log"
+COMPANION_INSTALLER="$REPO_DIR/packages/hermes-macos-ocr/scripts/install-macos.sh"
+COMPANION_SMOKE_SCRIPT="$REPO_DIR/packages/hermes-macos-ocr/scripts/macos-smoke-test.sh"
+
+companion_help() {
+    cat <<'EOF'
+Usage: mana hermes-ocr {status|install|reconcile|start|stop|restart|logs|smoke-test|uninstall}
+
+Controls the native Apple Vision OCR LaunchAgent. `install` and `reconcile`
+resolve a Tailscale-only bind; `reconcile` defers cleanly until Tailscale is
+logged in. `smoke-test` launches an isolated service on port 18765 by default
+and does not restart the managed LaunchAgent.
+EOF
+}
+
+companion_run_smoke() {
+    OCR_SMOKE_BIND="$COMPANION_SMOKE_BIND" \
+        OCR_SMOKE_PORT="$COMPANION_SMOKE_PORT" \
+        "$COMPANION_SMOKE_SCRIPT"
+}
+
+action="${1:-status}"
+if [ "$action" = smoke-test ]; then
+    companion_smoke_options "${@:2}"
+    [ -n "$COMPANION_SMOKE_BIND" ] || COMPANION_SMOKE_BIND="$(companion_tailscale_ip)"
+    [ "$COMPANION_SMOKE_PORT" != 8765 ] || COMPANION_SMOKE_PORT=18765
+    companion_run_smoke
+else
+    companion_dispatch "$@"
+fi

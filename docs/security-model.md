@@ -54,6 +54,15 @@ allows connections through other reachable interfaces: it is not limited to
 the VM by this repository's firewall configuration. Treat the local key as a
 credential and never assume "local model" means "no network exposure."
 
+Hermes OCR and Immich ML run natively as the desktop user, not in the Hermes VM.
+They expose unauthenticated HTTP APIs only on Tailscale IPv4 addresses
+(`:8765` and `:3003`). Tailnet admission and ACLs are therefore their ingress
+boundary; Mana verifies the address class but cannot prove account-wide policy.
+OCR uses Apple Vision on supplied image bytes. Immich accepts model prediction
+inputs and uses a verified offline cache under the user's Library directories.
+Neither service should be changed to wildcard or loopback publication without a
+separate security review and matching firewall/client configuration.
+
 The Apple virtualization/runtime stack is part of the trusted computing base.
 A VM escape is unlikely but possible. The container runs with substantial power
 inside the guest; it is not a second application-permission sandbox within Linux.

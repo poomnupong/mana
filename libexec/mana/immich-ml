@@ -1,0 +1,49 @@
+#!/bin/bash
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO_DIR/libexec/mana/installation-state"
+. "$REPO_DIR/libexec/mana/macos-companion-common"
+
+COMPANION_NAME=immich-ml
+COMPANION_LABEL=com.paladin.immich-ml
+COMPANION_PORT=3003
+COMPANION_PLIST="$HOME/Library/LaunchAgents/$COMPANION_LABEL.plist"
+COMPANION_LOG="$HOME/Library/Logs/paladin-immich-ml.log"
+COMPANION_INSTALLER="$REPO_DIR/packages/immich-macos-ml/scripts/install-macos.sh"
+COMPANION_SMOKE_SCRIPT="$REPO_DIR/packages/immich-macos-ml/scripts/macos-smoke-test.sh"
+
+companion_help() {
+    cat <<'EOF'
+Usage: mana immich-ml {status|install|sync-models|reconcile|start|stop|restart|logs|smoke-test|uninstall}
+
+Controls the native Immich 3.4.2 CoreML LaunchAgent. Installation preserves a
+compatible verified model cache, and `sync-models` performs the transactional
+installation flow after refreshing immutable pinned inputs. `reconcile` defers
+cleanly until Tailscale is logged in. Smoke testing exercises the managed live
+endpoint and requires IMMICH_ML_SMOKE_FACE_IMAGE for a positive face fixture.
+EOF
+}
+
+companion_run_smoke() {
+    IMMICH_ML_SMOKE_BIND="$COMPANION_SMOKE_BIND" \
+        IMMICH_ML_SMOKE_PORT="$COMPANION_SMOKE_PORT" \
+        "$COMPANION_SMOKE_SCRIPT"
+}
+
+action="${1:-status}"
+case "$action" in
+    sync-models)
+        shift
+        "$COMPANION_INSTALLER" install "$@"
+        mana_record_install "$COMPANION_NAME"
+        ;;
+    smoke-test)
+        companion_smoke_options "${@:2}"
+        [ -n "$COMPANION_SMOKE_BIND" ] || COMPANION_SMOKE_BIND="$(companion_tailscale_ip)"
+        companion_run_smoke
+        ;;
+    *)
+        companion_dispatch "$@"
+        ;;
+esac

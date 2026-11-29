@@ -5,7 +5,8 @@
 Nix manages the system and shell, Homebrew supplies declared GUI apps, the
 official oMLX app serves local models, and Hermes runs inside an Apple
 `container` microVM with search, browser tools, and a web dashboard. Mana also
-installs the official bundled Hermes Desktop client.
+installs the official bundled Hermes Desktop client plus native Apple Vision OCR
+and Immich CoreML companion LaunchAgents.
 
 Requires Apple silicon and macOS 26+. Models are downloaded separately.
 
@@ -24,9 +25,11 @@ cd ~/repo/mana
 ```
 
 Bootstrap installs missing prerequisites, reconciles Nix/Homebrew, checks the
-latest Apple container, oMLX, and Hermes Desktop releases, seeds local settings,
-and starts Hermes. Persistent data is retained; bootstrap reconciles Mana-owned
-settings, including machine identity, oMLX bind/context settings, and shared keys.
+latest Apple container, oMLX, and Hermes Desktop releases, installs the native
+companions, seeds local settings, and starts Hermes. A companion reconcile
+defers cleanly with `mana doctor --fix` guidance while Tailscale is logged out.
+Persistent data is retained; bootstrap reconciles Mana-owned settings, including
+machine identity, oMLX bind/context settings, and shared keys.
 See [bootstrap behavior](docs/operations.md#bootstrap-behavior) before rerunning it
 with customized settings.
 It can prompt for your macOS password; type it directly into the terminal.
@@ -64,8 +67,10 @@ and restart Hermes. Web search and browsing still use the network.
 | `mana bootstrap` | Reconcile the workstation, including installing/updating Apple container |
 | `mana omlx <command>` | App installation/update, lifecycle, status, logs, model IDs, and API key |
 | `mana hermes-desktop <command>` | Install, upgrade, or inspect the official bundled Hermes Desktop client |
+| `mana hermes-ocr <command>` | Native Apple Vision OCR install, health, lifecycle, isolated smoke test, and logs |
+| `mana immich-ml <command>` | Immich 3.4.2 CoreML install, model sync, health, lifecycle, smoke test, and logs |
 | `mana hermes [command]` | Bare command opens chat; also `up`, `down`, `restart`, `rebuild`, `status`, `dashboard`, `logs` |
-| `mana uninstall [component]` | Show help by default; select `hermes`, `hermes-desktop`, `omlx`, `container`, or `all` |
+| `mana uninstall [component]` | Show help by default; select a managed app/service, container, or `all` |
 
 `mana version` reads local metadata without installing, updating, or starting
 anything. It includes the Mana Git revision (with `-dirty` for tracked edits),
@@ -105,6 +110,8 @@ authentication gate is responding.
 | GUI apps, Copilot CLI, and any Brew formulae | `homebrew.casks` / `homebrew.brews` in [darwin.nix](darwin.nix) | Declarative Homebrew activation |
 | oMLX app | [libexec/mana/omlx](libexec/mana/omlx) | Official signed DMG; app owns its server |
 | Hermes Desktop | [libexec/mana/hermes-desktop](libexec/mana/hermes-desktop) | Official signed complete DMG; source version tracks latest stable |
+| Hermes OCR | [packages/hermes-macos-ocr](packages/hermes-macos-ocr) | Source-built Swift/Apple Vision LaunchAgent |
+| Immich ML | [packages/immich-macos-ml](packages/immich-macos-ml) | Pinned upstream source, frozen uv lock, immutable model revisions |
 | Apple container runtime | [libexec/mana/bootstrap](libexec/mana/bootstrap) | Official package; user-scoped runtime |
 | Hermes | [hermes/Dockerfile](hermes/Dockerfile), [hermes/run.sh](hermes/run.sh) | Mana recipe and Apple container |
 | Model conversion tools | [modelops/pyproject.toml](modelops/pyproject.toml), [modelops/uv.lock](modelops/uv.lock) | Isolated `uv` environment |
@@ -150,13 +157,17 @@ workloads.
 | Sessions, plugins, cron, caches | `hermes-data` named volume | Yes |
 | oMLX settings, key, and models | `~/.omlx/` | Yes |
 | Hermes Desktop package receipts | `~/.local/state/mana/installation/` | Yes |
+| Native OCR binary and backups | `~/Library/Application Support/Paladin OCR/` | Yes, unless component purge |
+| Immich pinned source and 1.5 GB model cache | `~/Library/{Application Support,Caches}/Paladin Immich ML/` | Yes, unless component purge |
 | Disposable Hermes root filesystem | Apple container storage | No, on Hermes rebuild |
 
 Rebuild is **not a clean-state or incident-recovery reset**. Persistent plugins,
 configuration, and writable bind mounts survive. See [operations](docs/operations.md)
 for backup, troubleshooting, and explicit purge behavior.
 
-Hermes starts at login through Home Manager. Service stop/start commands affect
+Hermes starts at login through Home Manager. The native companion LaunchAgents
+are reconciled by Mana and use Tailscale-only binds on ports 8765 and 3003.
+Service stop/start commands affect
 the current session; change the Nix launch agent to change login policy. LM Studio
 is not installed. The local Ollama app is not installed; the optional Ollama Cloud
 fallback needs no local app.

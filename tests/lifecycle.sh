@@ -36,7 +36,7 @@ curl() {
 export -f curl
 desktop_info="$(release_info)"
 [[ "$desktop_info" == $'canary\t0.23.3+canary.20261120T064609Z\t'* ]]
-[[ "$desktop_info" == *'official' ]]
+[[ "$desktop_info" == *'official'* ]]
 printf 'PASS Hermes Desktop chooses a matching bundled canary when stable lags\n'
 
 curl() {
@@ -122,6 +122,31 @@ if /bin/bash "$REPO_DIR/libexec/mana/services" start omlx --yes >"$SANDBOX/outpu
 fi
 grep -q -- '--yes is only valid' "$SANDBOX/output"
 printf 'PASS invalid service flags are rejected\n'
+
+MANA_TAILSCALE_CLI="$SANDBOX/missing-tailscale"
+export MANA_TAILSCALE_CLI
+for companion in hermes-ocr immich-ml; do
+    output="$(/bin/bash "$REPO_DIR/bin/mana" "$companion" reconcile 2>&1)"
+    [[ "$output" == *'installation is deferred until Tailscale'* ]]
+    [[ "$output" == *'Tailscale CLI is unavailable'* ]]
+done
+unset MANA_TAILSCALE_CLI
+printf 'PASS companion reconcile defers cleanly without Tailscale\n'
+
+launchctl() {
+    printf '%s\n' "$*" >> "$CALLS"
+    return 0
+}
+export -f launchctl
+mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+touch "$HOME/Library/LaunchAgents/com.paladin.hermes-ocr.plist"
+: > "$CALLS"
+/bin/bash "$REPO_DIR/bin/mana" services start hermes-ocr
+/bin/bash "$REPO_DIR/bin/mana" services stop hermes-ocr
+grep -q 'kickstart gui/' "$CALLS"
+grep -q 'bootout gui/' "$CALLS"
+printf 'PASS services dispatch native companion lifecycle controls\n'
+
 before="$(<"$CALLS")"
 if /bin/bash "$REPO_DIR/libexec/mana/doctor" --fix </dev/null >"$SANDBOX/output" 2>&1; then
     printf 'FAIL doctor repair accepted missing confirmation\n' >&2; exit 1

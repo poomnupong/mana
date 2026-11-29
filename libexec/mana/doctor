@@ -1,8 +1,8 @@
 #!/bin/bash
-# mana - health check and repair for the oMLX and Hermes stack
+# mana - health check and repair for the Mana-managed service stack
 #
-# Default run only reports. Pass --fix to remove stale launch agents and
-# restore the app-managed server and containerized Hermes agent.
+# Default run only reports. Pass --fix to restore app-managed, native, and
+# containerized services.
 #
 # Usage: mana doctor [--fix [--yes]]
 
@@ -36,7 +36,7 @@ if [ "$ASSUME_YES" -eq 1 ] && [ "$FIX" -eq 0 ]; then
     exit 2
 fi
 if [ "$FIX" -eq 1 ]; then
-    printf 'Warning: repairs may install oMLX, remove legacy services, stop ANY listener on port 8000, and restart oMLX/Hermes. Active work may be interrupted. Persistent data is kept.\n' >&2
+    printf 'Warning: repairs may install/restart oMLX and native companion services, remove legacy services, stop ANY listener on port 8000, and restart Hermes. Active work may be interrupted. Persistent data is kept.\n' >&2
     if [ "$ASSUME_YES" -eq 0 ]; then
         printf 'Proceed? [y/N] ' >&2
         read -r reply || exit 1
@@ -149,6 +149,21 @@ if [ "$FIX" -eq 1 ] && [ -d "$APP" ]; then
         && fixmsg "restarted the app-managed server" \
         || info "Restart failed; open oMLX.app to inspect its status."
 fi
+
+for companion in hermes-ocr immich-ml; do
+    companion_output="$("$REPO_DIR/libexec/mana/$companion" status 2>&1)" || {
+        bad "$companion is not healthy: $companion_output"
+        if [ "$FIX" -eq 1 ]; then
+            "$REPO_DIR/libexec/mana/$companion" reconcile \
+                && fixmsg "reconciled $companion (or deferred it until Tailscale login)" \
+                || info "$companion repair failed; inspect 'mana $companion status' for details."
+        else
+            info "Run 'mana $companion status', then 'mana doctor --fix' after Tailscale is logged in."
+        fi
+        continue
+    }
+    ok "$companion is healthy ($companion_output)."
+done
 
 if ! command -v container >/dev/null 2>&1; then
     bad "Apple container CLI is missing - run 'mana bootstrap'."
