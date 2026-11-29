@@ -106,8 +106,19 @@ companion_remove_legacy() {
 }
 
 companion_remove_imperative_install() {
+    local needs_uninstall=0
+    if [ -e "$HOME/Library/LaunchAgents/${COMPANION_LEGACY_LABEL:-$COMPANION_LABEL}.plist" ] \
+        || { [ "$COMPANION_NAME" = hermes-ocr ] \
+            && [ -e "$HOME/Library/Application Support/Paladin OCR/PaladinOCR" ]; } \
+        || { [ "$COMPANION_NAME" = immich-ml ] \
+            && [ -e "$HOME/Library/Application Support/Paladin Immich ML/launch-machine-learning.sh" ]; }; then
+        needs_uninstall=1
+    fi
     companion_stop
     companion_remove_legacy
+    if [ "$needs_uninstall" -eq 1 ]; then
+        "$COMPANION_INSTALLER" uninstall >/dev/null
+    fi
     rm -f "$HOME/Library/LaunchAgents/$COMPANION_LABEL.plist"
     rm -f "$(companion_gcroot)"
 }

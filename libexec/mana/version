@@ -118,7 +118,11 @@ else
     row 'Hermes Desktop' 'not installed / metadata unavailable'
 fi
 ocr_binary="$(command -v PaladinOCR 2>/dev/null || true)"
-if [ -z "$ocr_binary" ]; then
+ocr_manifest="$HOME/.local/state/mana/companions/hermes-ocr.json"
+if [ -z "$ocr_binary" ] && {
+    [ -f "$HOME/Library/LaunchAgents/com.paladin.hermes-ocr.plist" ] \
+        || { [ -r "$ocr_manifest" ] && grep -Eq '"install"[[:space:]]*:[[:space:]]*true' "$ocr_manifest"; };
+}; then
     ocr_binary="$HOME/Library/Application Support/Paladin OCR/PaladinOCR"
 fi
 if [ -x "$ocr_binary" ]; then
