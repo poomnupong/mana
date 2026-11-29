@@ -20,6 +20,23 @@ done
 printf 'PASS bootstrap parses release versions and rejects unknown formats\n'
 
 . "$REPO_DIR/libexec/mana/hermes-desktop"
+curl() {
+    local url="${@: -1}"
+    case "$url" in
+        *api.github.com/repos/poomnupong/mana/releases\?per_page=*)
+            printf '[{"tag_name":"hermes-desktop-v0.23.4","draft":false,"prerelease":false}]' ;;
+        *api.github.com/repos/poomnupong/mana/releases/tags/*)
+            printf '{"assets":[{"name":"HermesBundled-0.23.4-mac-arm64.dmg","browser_download_url":"https://example.invalid/internal.dmg","size":42},{"name":"HermesBundled-0.23.4-mac-arm64.dmg.sha512","browser_download_url":"https://example.invalid/internal.sha512"}]}' ;;
+        *internal.sha512) printf '%0128d  internal.dmg\n' 0 ;;
+        *) return 99 ;;
+    esac
+}
+export -f curl
+unset MANA_HERMES_DESKTOP_VERSION
+desktop_info="$(release_info)"
+[[ "$desktop_info" == $'mana\t0.23.4\t'* ]]
+printf 'PASS Hermes Desktop resolves the latest stable Desktop artifact independently of agent patch releases\n'
+
 export MANA_HERMES_DESKTOP_VERSION=0.23.3
 curl() {
     local url="${@: -1}"

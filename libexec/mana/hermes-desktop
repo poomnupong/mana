@@ -10,7 +10,7 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 STABLE_FEED="https://hermes-assets.nousresearch.com/releases/darwin/stable/stable-mac.yml"
-LATEST_STABLE_API="https://api.github.com/repos/NousResearch/hermes-agent/releases/latest"
+DESKTOP_RELEASES_API="https://api.github.com/repos/poomnupong/mana/releases?per_page=30"
 MANA_RELEASE_REPOSITORY="poomnupong/mana"
 
 if [ "$(uname -m)" != "arm64" ]; then
@@ -97,12 +97,14 @@ release_info() {
     desired_version="${MANA_HERMES_DESKTOP_VERSION:-}"
     if [ -z "$desired_version" ]; then
         release="$(curl -fsSL -H 'Accept: application/vnd.github+json' \
-            "$LATEST_STABLE_API")" \
-            || die "Could not resolve the latest stable Hermes Agent release."
+            "$DESKTOP_RELEASES_API")" \
+            || die "Could not resolve the latest stable Hermes Desktop release."
         desired_version="$(printf '%s' "$release" | jq -er '
-            select(.draft == false and .prerelease == false)
-            | .tag_name | sub("^v"; "")
-            | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))')"
+            map(select(.draft == false and .prerelease == false
+                and (.tag_name | test("^hermes-desktop-v[0-9]+\\.[0-9]+\\.[0-9]+$"))))
+            | first
+            | .tag_name
+            | sub("^hermes-desktop-v"; "")')"
     fi
     printf '%s\n' "$desired_version" \
         | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \

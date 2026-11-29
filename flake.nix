@@ -48,6 +48,7 @@
       };
       apps = {
         hermes-desktop.install = true;
+        hermes-agent.install = true;
       };
     };
     local = if builtins.pathExists ./local.nix then import ./local.nix else {};

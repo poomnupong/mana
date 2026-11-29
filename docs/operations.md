@@ -157,7 +157,7 @@ Bootstrap is a reconcile operation, not a promise to leave existing settings unt
 | Live Hermes configuration | Seeds from the example only when missing; does not replace it |
 | Models, memories, workspace, named volume | Retains existing data |
 | Services and dependencies | Reconciles Nix/Brew inventory, checks runtime/app releases, and restarts oMLX/Hermes |
-| Hermes Desktop | Installs the exact latest stable package and refuses canary bundles |
+| Hermes Desktop | Installs the latest stable Desktop artifact and refuses canary bundles |
 | Native companions | Builds local Nix packages and reconciles only `local.nix`-enabled Tailscale-bound LaunchAgents; defers while logged out |
 
 `mana rebuild` is the narrower choice for local Nix edits. `mana hermes restart`
@@ -195,8 +195,9 @@ download on the managed Mac. Mana first checks the matching
 `hermes-desktop-v<version>` release in `poomnupong/mana`. That internal artifact
 must include a SHA-512 sidecar and is explicitly treated as ad-hoc signed, not
 notarized. Otherwise,
-Mana accepts either the exact latest stable internal artifact or the exact same
-version from the official stable feed. It never selects a canary package. If
+Mana discovers the latest non-prerelease `hermes-desktop-v*` artifact, so an
+Agent patch release that does not update Desktop does not force a nonexistent
+package. It never selects a canary package. If
 neither exact artifact exists, disable it with
 `apps.hermes-desktop.install = false` and run `mana uninstall hermes-desktop`.
 Every package is
