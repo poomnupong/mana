@@ -129,6 +129,8 @@ resolve_package() {
     local active_plist program server
     if [ -z "$PACKAGE" ] && command -v immich-ml-python >/dev/null 2>&1; then
         python=$(command -v immich-ml-python)
+        python=$(/usr/bin/perl -MCwd=abs_path -e \
+            'print abs_path($ARGV[0])' "$python")
         PACKAGE=${python%/bin/immich-ml-python}
     fi
     if [ -z "$PACKAGE" ]; then
