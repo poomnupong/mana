@@ -7,15 +7,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1793979366,
-        "narHash": "sha256-7OoWDsYO9teiPxl0QdlS5lYE20Pue8/5mpscSL32FUA=",
-        "ref": "refs/heads/master",
-        "rev": "2c0c1f01521469cf0271180c453c79782d53c2f6",
+        "lastModified": 1795325060,
+        "narHash": "sha256-XYoMPsqRFZ6jOaYI1KAAu8fzqif4tkCX8mhEKrViDXQ=",
+        "ref": "release-26.05",
+        "rev": "6480d7d8533b88c78cc6dcda395ab89cd546e450",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/nix-community/home-manager"
       },
       "original": {
+        "ref": "release-26.05",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/nix-community/home-manager"
@@ -28,15 +29,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1793418699,
-        "narHash": "sha256-+RpTlcdh9KqZ+ZiLkNSTvibQWm935EcIdBzRPCTFsrQ=",
-        "ref": "refs/heads/master",
-        "rev": "ff0e21a414d4547183396da1b44a66f2577b65e9",
+        "lastModified": 1792800221,
+        "narHash": "sha256-53jIZEWNh96irEXhsMZFoNhLJgGSU3nYl1i4wFQHAsU=",
+        "ref": "nix-darwin-26.05",
+        "rev": "d31953cf55f9027a56e9be938daf5db8c5655663",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/LnL7/nix-darwin"
       },
       "original": {
+        "ref": "nix-darwin-26.05",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/LnL7/nix-darwin"
@@ -44,16 +46,16 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1793977579,
-        "narHash": "sha256-WrSODdZFVIs/Hh2NzC0bY+ROByi0bATg8WfePX8dPj8=",
-        "ref": "nixpkgs-unstable",
-        "rev": "4fe25e12eb9f4c744966dd3de5a05246cf098601",
+        "lastModified": 1795844782,
+        "narHash": "sha256-5JzQKQZg/UJ2kuO4dui3TZvOkzxA/1hFz2b2vqqHKHU=",
+        "ref": "nixpkgs-26.05-darwin",
+        "rev": "b2af9429bfe9b95f6d76b5fc2788627978c5b4ff",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/NixOS/nixpkgs"
       },
       "original": {
-        "ref": "nixpkgs-unstable",
+        "ref": "nixpkgs-26.05-darwin",
         "shallow": true,
         "type": "git",
         "url": "https://github.com/NixOS/nixpkgs"
