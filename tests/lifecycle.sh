@@ -105,10 +105,12 @@ open() { printf 'mock app launch\n'; }
 export -f pgrep lsof open
 
 for action in start restart; do
+    export MANA_OMLX_START_WAIT=0
     output="$(/bin/bash "$REPO_DIR/libexec/mana/omlx" "$action")"
     [[ "$output" == *'mock app launch'* ]]
     printf 'PASS omlx %s with no app or listener\n' "$action"
 done
+unset MANA_OMLX_START_WAIT
 output="$(/bin/bash "$REPO_DIR/libexec/mana/omlx" stop)"
 [[ "$output" == 'oMLX stopped' ]]
 printf 'PASS omlx stop is idempotent\n'
@@ -185,6 +187,8 @@ for companion in hermes-ocr immich-ml; do
 done
 unset MANA_TAILSCALE_CLI
 printf 'PASS companion manifest disables services and reconcile defers without Tailscale\n'
+
+
 
 mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs" \
     "$HOME/.local/state/mana/companions"

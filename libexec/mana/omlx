@@ -200,7 +200,7 @@ cmd_status() {
 }
 
 cmd_lifecycle() {
-    local cli command="$1" listener_pid=""
+    local cli command="$1" listener_pid="" wait_attempts="${MANA_OMLX_START_WAIT:-50}" attempt
     cli="$(omlx_cli)" || die "oMLX.app is not installed. Run: mana omlx install"
     if ! pgrep -f '/oMLX.app/Contents/MacOS/oMLX' >/dev/null 2>&1; then
         listener_pid="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -n1 || true)"
@@ -214,6 +214,12 @@ cmd_lifecycle() {
             return 0
         fi
         open -g "$APP"
+        for ((attempt = 0; attempt < wait_attempts; attempt++)); do
+            pgrep -f '/oMLX.app/Contents/MacOS/oMLX' >/dev/null 2>&1 \
+                && [ -S "$HOME/Library/Application Support/oMLX/control.sock" ] \
+                && break
+            sleep 0.2
+        done
     fi
     "$cli" "$command"
 }
