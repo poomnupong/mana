@@ -28,6 +28,14 @@ cd "$REPO_DIR"
 . "$REPO_DIR/libexec/mana/installation-state"
 mana_capture_baseline
 
+if ! command -v brew >/dev/null 2>&1; then
+    for brew_bin in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+        [ -x "$brew_bin" ] || continue
+        eval "$("$brew_bin" shellenv)"
+        break
+    done
+fi
+
 # Build a temporary flake source from tracked files plus local.nix. This keeps
 # ignored secrets/runtime data out of the Nix store and leaves Git untouched.
 flake_source="$("$REPO_DIR/libexec/mana/flake-source")"
