@@ -4,6 +4,7 @@
   username,
   companions,
   companionPackages,
+  apps,
   ...
 }:
 
@@ -159,6 +160,11 @@ in
         launchAtBoot = immichMl.launchAtBoot;
       };
     })
+    {
+      ".local/state/mana/apps/hermes-desktop.json".text = builtins.toJSON {
+        install = apps.hermes-desktop.install;
+      };
+    }
   ];
 
   # ── Zsh ───────────────────────────────────────────────────────

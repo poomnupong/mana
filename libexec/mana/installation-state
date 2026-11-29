@@ -55,6 +55,13 @@ mana_has_configuration() {
         || { [ -f /run/current-system/etc/mana/home ] && grep -qxF "$HOME" /run/current-system/etc/mana/home; }
 }
 
+mana_app_enabled() {
+    local manifest="$HOME/.local/state/mana/apps/$1.json"
+    [ -r "$manifest" ] || return 0
+    command -v jq >/dev/null 2>&1 || return 0
+    [ "$(jq -r '.install // true' "$manifest" 2>/dev/null)" = true ]
+}
+
 mana_capture_baseline() (
     set -euo pipefail
     local state parent staging item tool previous archive volumes

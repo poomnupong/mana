@@ -128,6 +128,7 @@ if [ "$local_user" != "$current_user" ] || [ "$local_host" != "$current_host" ];
 {
   username = "$current_user";
   hostname = "$current_host";
+  apps.hermes-desktop.install = true;
   # Optional Nix-managed native companions. Enable installation first, then
   # independently choose whether each service starts at login.
   companions = {
@@ -223,7 +224,11 @@ else
     sudo nix run nix-darwin#darwin-rebuild -- switch --flake "path:$flake_source"
 fi
 mana_record_casks
-"$REPO_DIR/libexec/mana/hermes-desktop" install
+if mana_app_enabled hermes-desktop; then
+    "$REPO_DIR/libexec/mana/hermes-desktop" install
+else
+    log "Hermes Desktop installation is disabled by the Nix manifest."
+fi
 
 # ── 7. Apple `container` runtime (install or upgrade) ────
 # Apple's container .pkg ships /usr/local/bin/update-container.sh for

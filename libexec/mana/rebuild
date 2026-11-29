@@ -47,7 +47,11 @@ mana_record_casks
 # Reconcile the bundled stable Desktop release after Nix/Homebrew. Unlike the
 # thin website installer, this complete package does not build or download the
 # agent runtime after launch.
-"$REPO_DIR/libexec/mana/hermes-desktop" install
+if mana_app_enabled hermes-desktop; then
+    "$REPO_DIR/libexec/mana/hermes-desktop" install
+else
+    echo "Hermes Desktop installation is disabled by the Nix manifest."
+fi
 
 # Reconcile native services after Nix has supplied their CLI toolchain. If
 # Tailscale has no active IPv4 address, each service defers with guidance rather

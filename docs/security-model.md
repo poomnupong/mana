@@ -95,11 +95,10 @@ backend is active before enabling tools or granting access.
 Mana first accepts a matching internally built stable package from the Mana
 GitHub release, verified by its published SHA-512 and an ad-hoc code signature.
 That exception is not notarized and intentionally bypasses Gatekeeper assessment
-and quarantine only after the digest and local signature match. Otherwise, when the official bundled stable release trails the
-latest stable Hermes Agent runtime, Mana uses the official bundled canary package
-only when its source version matches that stable runtime. Both paths avoid the
-thin `Hermes-Setup` source installer and its post-install extension/package
-downloads; a matching signed official stable remains preferred over the canary.
+and quarantine only after the digest and local signature match. Otherwise Mana
+accepts only the exact latest official stable bundle and refuses canary
+packages. Both paths avoid the thin `Hermes-Setup` source installer and its
+post-install extension/package downloads.
 
 Use a host-native agent only when you deliberately need real-project, desktop,
 or authenticated-app access and accept the larger credential and filesystem

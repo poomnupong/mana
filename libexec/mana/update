@@ -87,7 +87,11 @@ else
     sudo nix run nix-darwin#darwin-rebuild -- switch --flake "path:$flake_source"
 fi
 mana_record_casks
-"$REPO_DIR/libexec/mana/hermes-desktop" upgrade
+if mana_app_enabled hermes-desktop; then
+    "$REPO_DIR/libexec/mana/hermes-desktop" upgrade
+else
+    echo "Hermes Desktop installation is disabled by the Nix manifest."
+fi
 
 # ── 4. Official oMLX app ─────────────────────────────────
 log "Checking the stable oMLX app channel..."
