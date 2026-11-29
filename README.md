@@ -110,7 +110,7 @@ authentication gate is responding.
 | System, CLI tools, shell, login startup | [darwin.nix](darwin.nix), [home.nix](home.nix), [flake.lock](flake.lock) | Nix / nix-darwin / Home Manager |
 | GUI apps, Copilot CLI, and any Brew formulae | `homebrew.casks` / `homebrew.brews` in [darwin.nix](darwin.nix) | Declarative Homebrew activation |
 | oMLX app | [libexec/mana/omlx](libexec/mana/omlx) | Official signed DMG; app owns its server |
-| Hermes Desktop | [libexec/mana/hermes-desktop](libexec/mana/hermes-desktop) | Official signed complete DMG; source version tracks latest stable |
+| Hermes Desktop | [libexec/mana/hermes-desktop](libexec/mana/hermes-desktop) | Latest exact stable complete DMG; canary packages are refused |
 | Hermes OCR | [packages/hermes-macos-ocr](packages/hermes-macos-ocr) | Local Nix Swift/Apple Vision package |
 | Immich ML | [packages/immich-macos-ml](packages/immich-macos-ml) | Local Nix package, pinned source and immutable model revisions |
 | Apple container runtime | [libexec/mana/bootstrap](libexec/mana/bootstrap) | Official package; user-scoped runtime |
@@ -126,6 +126,7 @@ Native companion package installation and login startup are independent:
 
 ```nix
 # local.nix
+apps.hermes-desktop.install = false; # skip when no exact stable desktop artifact exists
 companions = {
   hermes-ocr = {
     install = true;
@@ -155,12 +156,14 @@ deprecated Homebrew `copilot` formula is AWS Copilot, not GitHub Copilot.
 Hermes Desktop is deliberately not installed through Homebrew. Mana downloads a
 complete DMG so Defender does not depend on the thin `Hermes-Setup` app to fetch
 and build extensions or a runtime afterward. Mana first checks for an exact
-source-version build in the `poomnupong/mana` `hermes-desktop-v<version>` release.
-That internal package is ad-hoc code-signed and SHA-512 verified but is not
-notarized; otherwise Mana prefers the official signed stable bundle. If that feed trails the latest stable
-Hermes Agent runtime, Mana uses the official signed canary bundle only when its
-source version exactly matches the latest stable runtime. The package version
-and channel are recorded privately for later reconciliation.
+source-version build in the matching `poomnupong/mana`
+`hermes-desktop-v<latest-stable-version>` release. That internal package is
+ad-hoc code-signed and SHA-512 verified but is not notarized; otherwise Mana
+accepts the official signed stable feed only when it publishes that same exact
+latest stable version. Mana refuses all canary packages. If neither stable
+artifact exists, set `apps.hermes-desktop.install = false` in `local.nix` and
+use `mana uninstall hermes-desktop` rather than installing a canary. The
+package version and channel are recorded privately for later reconciliation.
 
 `mana update` does not update Apple container, Hermes images, or modelops
 dependencies. Use bootstrap for the runtime, `mana hermes rebuild` for a new

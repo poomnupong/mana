@@ -46,12 +46,18 @@
           launchAtBoot = false;
         };
       };
+      apps = {
+        hermes-desktop.install = true;
+      };
     };
     local = if builtins.pathExists ./local.nix then import ./local.nix else {};
     cfg = (defaults // local) // {
       companions = pkgs.lib.recursiveUpdate
         defaults.companions
         (local.companions or {});
+      apps = pkgs.lib.recursiveUpdate
+        defaults.apps
+        (local.apps or {});
     };
     inherit (cfg) username hostname;
   in {
@@ -119,6 +125,7 @@
             inherit username;
             inherit companionPackages;
             companions = cfg.companions;
+            apps = cfg.apps;
           };
           home-manager.users.${username} = import ./home.nix;
         })

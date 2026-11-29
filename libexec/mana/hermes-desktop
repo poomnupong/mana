@@ -3,14 +3,13 @@
 #
 # Usage: mana hermes-desktop <command>
 #   status   show the installed stable app and version
-#   install  install the latest stable bundled macOS package
+#   install  install the pinned stable bundled macOS package
 #   upgrade  alias of install
 
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 STABLE_FEED="https://hermes-assets.nousresearch.com/releases/darwin/stable/stable-mac.yml"
-CANARY_FEED="https://hermes-assets.nousresearch.com/releases/darwin/canary/canary-mac.yml"
 LATEST_STABLE_API="https://api.github.com/repos/NousResearch/hermes-agent/releases/latest"
 MANA_RELEASE_REPOSITORY="poomnupong/mana"
 
@@ -92,35 +91,41 @@ feed_info() {
 }
 
 release_info() {
-    local release latest_version stable canary stable_version canary_version
+    local release desired_version stable stable_version
     local internal internal_dmg internal_checksum checksum_url checksum
     command -v jq >/dev/null 2>&1 || die "jq is required."
-    release="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$LATEST_STABLE_API")" \
-        || die "Could not resolve the latest stable Hermes Agent release."
-    latest_version="$(printf '%s' "$release" | jq -er '
-        select(.draft == false and .prerelease == false)
-        | .tag_name | sub("^v"; "")
-        | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))')"
-    [ -n "$latest_version" ] || die "The latest Hermes Agent release has an unsupported version."
+    desired_version="${MANA_HERMES_DESKTOP_VERSION:-}"
+    if [ -z "$desired_version" ]; then
+        release="$(curl -fsSL -H 'Accept: application/vnd.github+json' \
+            "$LATEST_STABLE_API")" \
+            || die "Could not resolve the latest stable Hermes Agent release."
+        desired_version="$(printf '%s' "$release" | jq -er '
+            select(.draft == false and .prerelease == false)
+            | .tag_name | sub("^v"; "")
+            | select(test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))')"
+    fi
+    printf '%s\n' "$desired_version" \
+        | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+        || die "MANA_HERMES_DESKTOP_VERSION must be a stable X.Y.Z version."
 
     if internal="$(curl -fsSL \
-        "https://api.github.com/repos/$MANA_RELEASE_REPOSITORY/releases/tags/hermes-desktop-v$latest_version" 2>/dev/null)"; then
-        internal_dmg="$(printf '%s' "$internal" | jq -cer --arg name "HermesBundled-$latest_version-mac-arm64.dmg" '
+        "https://api.github.com/repos/$MANA_RELEASE_REPOSITORY/releases/tags/hermes-desktop-v$desired_version" 2>/dev/null)"; then
+        internal_dmg="$(printf '%s' "$internal" | jq -cer --arg name "HermesBundled-$desired_version-mac-arm64.dmg" '
             [.assets[] | select(.name == $name)][0]
             | select(.browser_download_url | type == "string" and length > 0)
             | [.browser_download_url, (.size // 0)] | @tsv')" \
-            || die "Hermes Desktop release hermes-desktop-v$latest_version has no $latest_version DMG."
-        internal_checksum="$(printf '%s' "$internal" | jq -cer --arg name "HermesBundled-$latest_version-mac-arm64.dmg.sha512" '
+            || die "Hermes Desktop release hermes-desktop-v$desired_version has no stable DMG."
+        internal_checksum="$(printf '%s' "$internal" | jq -cer --arg name "HermesBundled-$desired_version-mac-arm64.dmg.sha512" '
             [.assets[] | select(.name == $name)][0].browser_download_url
             | select(type == "string" and length > 0)')" \
-            || die "Hermes Desktop release hermes-desktop-v$latest_version has no checksum."
+            || die "Hermes Desktop release hermes-desktop-v$desired_version has no checksum."
         checksum_url="$internal_checksum"
         checksum="$(curl -fsSL "$checksum_url" | awk 'NR == 1 { print $1 }')"
         printf '%s' "$checksum" | grep -Eq '^[[:xdigit:]]{128}$' \
             || die "The Mana Hermes Desktop release has an invalid SHA-512."
-        warn "Using Mana's exact $latest_version internal build (ad-hoc signed; checksum-verified)."
+        warn "Using Mana's exact $desired_version internal stable build (ad-hoc signed; checksum-verified)."
         printf 'mana\t%s\t%s\t%s\t%s\t%s\tinternal-ad-hoc\thex\n' \
-            "$latest_version" "$(printf '%s' "$internal_dmg" | cut -f1)" "$checksum" \
+            "$desired_version" "$(printf '%s' "$internal_dmg" | cut -f1)" "$checksum" \
             "$(printf '%s' "$internal_dmg" | cut -f2)" "com.nousresearch.hermes-bundled"
         return 0
     fi
@@ -128,19 +133,12 @@ release_info() {
     stable="$(feed_info "$STABLE_FEED")" \
         || die "The stable feed has no valid Apple Silicon DMG."
     stable_version="$(printf '%s' "$stable" | cut -f1)"
-    if [ "$stable_version" = "$latest_version" ]; then
+    if [ "$stable_version" = "$desired_version" ]; then
         printf 'stable\t%s\t%s\tofficial\tbase64\n' "$stable" "com.nousresearch.hermes-bundled"
         return 0
     fi
 
-    warn "Stable desktop bundle is $stable_version, behind Hermes Agent $latest_version; using the official bundled canary exception."
-    canary="$(feed_info "$CANARY_FEED")" \
-        || die "The canary feed has no valid Apple Silicon DMG."
-    canary_version="$(printf '%s' "$canary" | cut -f1)"
-    if [ "${canary_version#"$latest_version+canary."}" = "$canary_version" ]; then
-        die "No bundled package matching Hermes Agent $latest_version exists in either stable or canary feed."
-    fi
-    printf 'canary\t%s\t%s\tofficial\tbase64\n' "$canary" "com.nousresearch.hermes-bundled-canary"
+    die "No stable Hermes Desktop $desired_version package is available; refusing canary."
 }
 
 request_admin() {
@@ -153,7 +151,7 @@ request_admin() {
 install_app() {
     local info channel version url expected_hash expected_size bundle_id
     local trust sha_format tmp_dir dmg mount_point="" staged="" actual_hash actual_size
-    local target app_name installed_version receipt state
+    local target app_name installed_version receipt state candidate candidate_bundle
     info="$(release_info)"
     channel="$(printf '%s' "$info" | cut -f1)"
     version="$(printf '%s' "$info" | cut -f2)"
@@ -226,6 +224,14 @@ install_app() {
     sudo_mana /usr/bin/ditto "$staged" "/Applications/.Hermes-mana-install.app"
     sudo_mana rm -rf "$target"
     sudo_mana mv "/Applications/.Hermes-mana-install.app" "$target"
+    for candidate in /Applications/*.app; do
+        [ -d "$candidate" ] || continue
+        [ "$candidate" != "$target" ] || continue
+        candidate_bundle="$(/usr/bin/defaults read \
+            "$candidate/Contents/Info.plist" CFBundleIdentifier 2>/dev/null || true)"
+        [ "$candidate_bundle" != "com.nousresearch.hermes-bundled-canary" ] \
+            || sudo_mana rm -rf "$candidate"
+    done
     if [ "$trust" = "internal-ad-hoc" ]; then
         sudo_mana /usr/bin/xattr -dr com.apple.quarantine "$target" 2>/dev/null || true
     fi

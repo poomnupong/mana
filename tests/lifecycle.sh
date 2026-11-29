@@ -20,43 +20,14 @@ done
 printf 'PASS bootstrap parses release versions and rejects unknown formats\n'
 
 . "$REPO_DIR/libexec/mana/hermes-desktop"
+export MANA_HERMES_DESKTOP_VERSION=0.23.3
 curl() {
     local url="${@: -1}"
     case "$url" in
         *api.github.com/repos/poomnupong/mana/releases/tags/*) return 22 ;;
-        *api.github.com/repos/NousResearch/hermes-agent/releases/latest)
-            printf '{"draft":false,"prerelease":false,"tag_name":"v0.23.3"}\n' ;;
-        *releases/darwin/stable/stable-mac.yml)
-            printf '{"version":"0.22.0","files":[{"url":"https://example.invalid/Hermes-stable-mac-arm64.dmg","sha512":"eA==","size":42}]}\n' ;;
-        *releases/darwin/canary/canary-mac.yml)
-            printf '{"version":"0.23.3+canary.20261120T064609Z","files":[{"url":"https://example.invalid/Hermes-0.23.3-mac-arm64.dmg","sha512":"eA==","size":42}]}\n' ;;
-        *) return 99 ;;
-    esac
-}
-export -f curl
-desktop_info="$(release_info)"
-[[ "$desktop_info" == $'canary\t0.23.3+canary.20261120T064609Z\t'* ]]
-[[ "$desktop_info" == *'official'* ]]
-printf 'PASS Hermes Desktop chooses a matching bundled canary when stable lags\n'
-
-curl() {
-    local url="${@: -1}"
-    case "$url" in
-        *api.github.com/repos/poomnupong/mana/releases/tags/*) return 22 ;;
-        *api.github.com/repos/NousResearch/hermes-agent/releases/latest)
-            printf '{"draft":false,"prerelease":false,"tag_name":"v0.23.3"}\n' ;;
         *releases/darwin/stable/stable-mac.yml)
             cat <<'YAML'
-version: 0.22.0
-files:
-  - url: /releases/tag/v0.22.0/HermesBundled-0.22.0-mac-arm64.dmg
-    sha512: eA==
-    size: 42
-YAML
-            ;;
-        *releases/darwin/canary/canary-mac.yml)
-            cat <<'YAML'
-version: 0.23.3+canary.20261120T064609Z
+version: 0.23.3
 files:
   - url: /releases/tag/v0.23.3/HermesBundled-0.23.3-mac-arm64.dmg
     sha512: eA==
@@ -68,16 +39,39 @@ YAML
 }
 export -f curl
 desktop_info="$(release_info)"
-[[ "$desktop_info" == $'canary\t0.23.3+canary.20261120T064609Z\thttps://hermes-assets.nousresearch.com/releases/tag/v0.23.3/'* ]]
-printf 'PASS Hermes Desktop parses YAML feeds and resolves relative DMG URLs\n'
+[[ "$desktop_info" == $'stable\t0.23.3\thttps://hermes-assets.nousresearch.com/releases/tag/v0.23.3/'* ]]
+printf 'PASS Hermes Desktop parses the exact stable YAML feed and resolves relative DMG URLs\n'
+
+curl() {
+    local url="${@: -1}"
+    case "$url" in
+        *api.github.com/repos/poomnupong/mana/releases/tags/*) return 22 ;;
+        *releases/darwin/stable/stable-mac.yml)
+            cat <<'YAML'
+version: 0.22.0
+files:
+  - url: /releases/tag/v0.22.0/HermesBundled-0.22.0-mac-arm64.dmg
+    sha512: eA==
+    size: 42
+YAML
+            ;;
+        *canary*) printf 'FAIL canary feed was consulted\n' >&2; return 99 ;;
+        *) return 99 ;;
+    esac
+}
+export -f curl
+if desktop_error="$(release_info 2>&1)"; then
+    printf 'FAIL Hermes Desktop accepted a nonmatching stable feed\n' >&2
+    exit 1
+fi
+[[ "$desktop_error" == *'refusing canary'* ]]
+printf 'PASS Hermes Desktop refuses canary fallback when pinned stable is unavailable\n'
 
 curl() {
     local url="${@: -1}"
     case "$url" in
         *api.github.com/repos/poomnupong/mana/releases/tags/*)
             printf '{"assets":[{"name":"HermesBundled-0.23.3-mac-arm64.dmg","browser_download_url":"https://example.invalid/internal.dmg","size":42},{"name":"HermesBundled-0.23.3-mac-arm64.dmg.sha512","browser_download_url":"https://example.invalid/internal.sha512"}]}\n' ;;
-        *api.github.com/repos/NousResearch/hermes-agent/releases/latest)
-            printf '{"draft":false,"prerelease":false,"tag_name":"v0.23.3"}\n' ;;
         *internal.sha512) printf '%0128d  internal.dmg\n' 0 ;;
         *) return 99 ;;
     esac
