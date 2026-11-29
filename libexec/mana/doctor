@@ -154,7 +154,13 @@ for companion in hermes-ocr immich-ml; do
     companion_output="$("$REPO_DIR/libexec/mana/$companion" status 2>&1)" || {
         bad "$companion is not healthy: $companion_output"
         if [ "$FIX" -eq 1 ]; then
-            "$REPO_DIR/libexec/mana/$companion" reconcile \
+            manifest="$HOME/.local/state/mana/companions/$companion.json"
+            if [ -r "$manifest" ] && [ "$(jq -r '.install // false' "$manifest" 2>/dev/null)" = true ]; then
+                repair_action=reconcile-managed
+            else
+                repair_action=reconcile
+            fi
+            "$REPO_DIR/libexec/mana/$companion" "$repair_action" \
                 && fixmsg "reconciled $companion (or deferred it until Tailscale login)" \
                 || info "$companion repair failed; inspect 'mana $companion status' for details."
         else

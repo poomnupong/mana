@@ -44,9 +44,11 @@ no silent fallback to a synthetic success response.
 
 ## Build and development checks
 
-Run these on macOS with Apple Swift 6:
+Run these on macOS with Apple Swift 6, or build the local Nix package:
 
 ```sh
+nix build .#hermes-ocr
+
 cd packages/hermes-macos-ocr
 swift build --product OCRCoreSelfTests
 .build/debug/OCRCoreSelfTests
@@ -68,23 +70,26 @@ it does not validate outlined, hand-drawn or stylized-anime accuracy.
 ## Parent-owned installation and recovery
 
 ```sh
-./scripts/install-macos.sh install
+nix build --no-link --print-out-paths .#hermes-ocr
+./scripts/install-macos.sh prepare --package /nix/store/...
+./scripts/install-macos.sh install --package /nix/store/...
 ./scripts/install-macos.sh verify
 ./scripts/install-macos.sh uninstall
 ```
 
-`install` builds release, resolves the Mac's Tailscale IPv4, copies only the
-binary to `~/Library/Application Support/Paladin OCR`, and creates
-`~/Library/LaunchAgents/com.paladin.hermes-ocr.plist`. It preserves replaced
-binaries as timestamped `PaladinOCR.backup.*` files, then starts the user
-LaunchAgent. `verify` requires exactly one listener on the resolved IP/port and
-checks the health response. `--bind` and `--port` can override both address and
-port for the corresponding subcommand; `8765` is the default port.
+`mana hermes-ocr install` builds the local Nix flake package and creates the
+imperative LaunchAgent. Home Manager can create the same LaunchAgent from the
+`hermes-ocr.install` entry in `local.nix`, with login startup controlled by
+`launchAtBoot`. The installer now references the immutable Nix-store binary;
+it does not copy another executable under `~/Library`.
 
-Parent release action writes to the current user's `~/Library/Application
-Support` and `~/Library/LaunchAgents`, loads/restarts the LaunchAgent, and starts
-the process. It requires no `sudo`, secret, reboot or Tailscale change.
-`uninstall` stops and removes the LaunchAgent and active binary, while retaining
-logs and binary backups. For recovery, stop the agent with `uninstall`, choose a
-known preserved `PaladinOCR.backup.*`, copy it to `PaladinOCR`, and reinstall
-through a reviewed release source.
+`verify` requires exactly one listener on the resolved IP/port and checks the
+health response. `--bind` and `--port` can override the address and port;
+`8765` is the default.
+
+The installer writes to the current user's `~/Library/LaunchAgents` and log
+directory, loads/restarts the LaunchAgent, and starts the process. It requires
+no `sudo`, secret, or reboot.
+`uninstall` stops and removes the LaunchAgent while retaining the Nix package,
+logs, and legacy backups. If the Nix manifest still enables the component, the
+next `mana rebuild` intentionally recreates the LaunchAgent.

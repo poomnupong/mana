@@ -3,24 +3,24 @@ set -eu
 set -f
 
 IMMICH_VERSION="3.4.2"
-IMMICH_COMMIT="b6b4b80df113656bfa4872cab31c7319e89438a9"
 MODEL_REVISION="v2"
 MODEL_CLIP_REVISION="8552324565fe68d87c85067f131dfa0711576de0"
 MODEL_FACE_REVISION="20f4da7f3cf5f630a46e8971b95e09faaa2e474d"
 MODEL_OCR_REVISION="6af87ddd44d5a7cda911b589641965fdcfc1cd44"
-LABEL="com.paladin.immich-ml"
+LABEL="org.nix-community.home.mana-immich-ml"
+LEGACY_LABEL="com.paladin.immich-ml"
 APP_DIR="$HOME/Library/Application Support/Paladin Immich ML"
-SOURCE_DIR="$APP_DIR/source-$IMMICH_COMMIT"
 CACHE_DIR="$HOME/Library/Caches/Paladin Immich ML"
 LAUNCH_DIR="$HOME/Library/LaunchAgents"
 PLIST="$LAUNCH_DIR/$LABEL.plist"
+LEGACY_PLIST="$LAUNCH_DIR/$LEGACY_LABEL.plist"
 LAUNCHER="$APP_DIR/launch-machine-learning.sh"
 LOG="$HOME/Library/Logs/paladin-immich-ml.log"
 TAILSCALE="${MANA_TAILSCALE_CLI:-/Applications/Tailscale.app/Contents/MacOS/Tailscale}"
 DEFAULT_PORT=3003
 
 usage() {
-    printf 'Usage: %s {install|verify|uninstall} [--bind TAILSCALE_IPV4] [--port PORT]\n' "$0" >&2
+    printf 'Usage: %s {prepare|install|verify|uninstall} [--package NIX_STORE_PATH] [--bind TAILSCALE_IPV4] [--port PORT]\n' "$0" >&2
 }
 
 resolve_tailscale_ip() {
@@ -55,8 +55,14 @@ validate_tailscale_ipv4() {
 read_options() {
     BIND=
     PORT=$DEFAULT_PORT
+    PACKAGE=
     while [ "$#" -gt 0 ]; do
         case $1 in
+            --package)
+                [ "$#" -ge 2 ] || { usage; exit 2; }
+                PACKAGE=$2
+                shift 2
+                ;;
             --bind)
                 [ "$#" -ge 2 ] || { usage; exit 2; }
                 BIND=$2
@@ -99,7 +105,7 @@ require_host() {
 }
 
 require_tools() {
-    for tool in git uv curl; do
+    for tool in curl; do
         command -v "$tool" >/dev/null 2>&1 || {
             echo "$tool is required" >&2
             exit 1
@@ -108,9 +114,7 @@ require_tools() {
 }
 
 verify_coreml() {
-    (
-        cd "$SOURCE_DIR/machine-learning"
-        .venv/bin/python -c '
+    "$PYTHON" -c '
 import importlib.metadata
 import onnxruntime
 
@@ -119,59 +123,49 @@ assert "CoreMLExecutionProvider" in providers, providers
 assert importlib.metadata.version("immich-ml") == "3.4.2"
 print("CoreMLExecutionProvider available")
 '
-    )
 }
 
-verify_source_identity() {
-    [ -d "$SOURCE_DIR/.git" ] || {
-        echo "Pinned Immich source is missing: $SOURCE_DIR" >&2
-        return 1
-    }
-    [ "$(git -C "$SOURCE_DIR" rev-parse HEAD)" = "$IMMICH_COMMIT" ] || {
-        echo "Existing Immich source is not the pinned commit: $SOURCE_DIR" >&2
-        return 1
-    }
-    git -C "$SOURCE_DIR" diff --quiet &&
-        git -C "$SOURCE_DIR" diff --cached --quiet || {
-        echo "Pinned Immich source has tracked modifications: $SOURCE_DIR" >&2
-        return 1
-    }
-    [ -z "$(git -C "$SOURCE_DIR" status --porcelain --untracked-files=all)" ] || {
-        echo "Pinned Immich source has untracked files: $SOURCE_DIR" >&2
-        return 1
-    }
+resolve_package() {
+    local active_plist program server
+    if [ -z "$PACKAGE" ] && command -v immich-ml-python >/dev/null 2>&1; then
+        python=$(command -v immich-ml-python)
+        PACKAGE=${python%/bin/immich-ml-python}
+    fi
+    if [ -z "$PACKAGE" ]; then
+        active_plist=$PLIST
+        [ -e "$active_plist" ] || active_plist=$LEGACY_PLIST
+        if [ -e "$active_plist" ]; then
+            program=$(/usr/libexec/PlistBuddy -c "Print :ProgramArguments:0" "$active_plist" 2>/dev/null || true)
+            if [ -r "$program" ]; then
+                server=$(grep -oE '/nix/store/[^[:space:]"'\'']+/bin/immich-ml-server' "$program" | head -n1 || true)
+                [ -n "$server" ] && PACKAGE=${server%/bin/immich-ml-server}
+            fi
+        fi
+    fi
 }
 
-verify_source() {
-    verify_source_identity
-    (
-        cd "$SOURCE_DIR/machine-learning"
-        uv sync --frozen --extra cpu --no-dev --offline --python 3.13
-    )
+prepare_package() {
+    resolve_package
+    [ -n "$PACKAGE" ] || {
+        echo "Nix package is unavailable; pass --package or install the manifest entry" >&2
+        exit 1
+    }
+    case "$PACKAGE" in
+        /nix/store/*) ;;
+        *) echo "Package must be a Nix store path: $PACKAGE" >&2; exit 2 ;;
+    esac
+    PYTHON="$PACKAGE/bin/immich-ml-python"
+    SERVER="$PACKAGE/bin/immich-ml-server"
+    [ -x "$PYTHON" ] && [ -x "$SERVER" ] || {
+        echo "Immich ML package is missing its runtime wrappers" >&2
+        exit 1
+    }
+    verify_coreml
 }
 
 prepare_source() {
+    prepare_package
     mkdir -p "$APP_DIR" "$CACHE_DIR" "$LAUNCH_DIR" "$HOME/Library/Logs"
-    if [ ! -d "$SOURCE_DIR/.git" ]; then
-        candidate="$APP_DIR/.source-$IMMICH_COMMIT.$$"
-        trap 'rm -rf -- "$candidate"' EXIT HUP INT TERM
-        git init "$candidate" >/dev/null
-        git -C "$candidate" fetch --depth=1 \
-            https://github.com/immich-app/immich.git "$IMMICH_COMMIT"
-        git -C "$candidate" checkout --detach FETCH_HEAD
-        [ "$(git -C "$candidate" rev-parse HEAD)" = "$IMMICH_COMMIT" ] || {
-            echo "Immich checkout does not match the pinned commit" >&2
-            exit 1
-        }
-        mv "$candidate" "$SOURCE_DIR"
-        trap - EXIT HUP INT TERM
-    fi
-    verify_source_identity
-    (
-        cd "$SOURCE_DIR/machine-learning"
-        uv sync --frozen --extra cpu --no-dev --python 3.13
-    )
-    verify_coreml
     CACHE_REUSED=0
     if [ -d "$CACHE_DIR" ] && verify_models "$CACHE_DIR" >/dev/null 2>&1; then
         STAGED_CACHE="$CACHE_DIR"
@@ -190,10 +184,8 @@ prepare_source() {
 
 install_models() {
     target=$1
-    (
-        cd "$SOURCE_DIR/machine-learning"
-        .venv/bin/python - "$target" \
-            "$MODEL_CLIP_REVISION" "$MODEL_FACE_REVISION" "$MODEL_OCR_REVISION" <<'PY'
+    "$PYTHON" - "$target" \
+        "$MODEL_CLIP_REVISION" "$MODEL_FACE_REVISION" "$MODEL_OCR_REVISION" <<'PY'
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -237,15 +229,12 @@ for repo, task, model, revision in models:
     json.dumps(manifest, indent=2, sort_keys=True) + "\n"
 )
 PY
-    )
 }
 
 verify_models() {
     target=${1:-$CACHE_DIR}
-    (
-        cd "$SOURCE_DIR/machine-learning"
-        .venv/bin/python - "$target" \
-            "$MODEL_CLIP_REVISION" "$MODEL_FACE_REVISION" "$MODEL_OCR_REVISION" <<'PY'
+    "$PYTHON" - "$target" \
+        "$MODEL_CLIP_REVISION" "$MODEL_FACE_REVISION" "$MODEL_OCR_REVISION" <<'PY'
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -275,7 +264,6 @@ for repo, revision in expected.items():
             f"modified pinned model input for {repo}: {relative}"
         )
 PY
-    )
 }
 
 write_launcher() {
@@ -284,7 +272,6 @@ write_launcher() {
 #!/bin/sh
 # Paladin Immich ML candidate transaction
 set -eu
-cd "$SOURCE_DIR/machine-learning"
 export IMMICH_HOST="$BIND"
 export IMMICH_PORT="$PORT"
 export MACHINE_LEARNING_REQUEST_THREADS="1"
@@ -298,11 +285,9 @@ export TRANSFORMERS_OFFLINE="1"
 # Immich prepares uncached CoreML graphs in a fresh interpreter. Python may
 # fork before exec on Darwin, after Objective-C has initialized in this process.
 export OBJC_DISABLE_INITIALIZE_FORK_SAFETY="YES"
-exec ./.venv/bin/python -m uvicorn immich_ml.main:app \\
+exec "$SERVER" \\
   --host "\$IMMICH_HOST" \\
-  --port "\$IMMICH_PORT" \\
-  --no-access-log \\
-  --timeout-graceful-shutdown 10
+  --port "\$IMMICH_PORT"
 EOF
     chmod 0755 "$candidate"
 }
@@ -347,6 +332,7 @@ install_service() {
     prior_launcher_tmp="$APP_DIR/.launcher.previous.tmp.$$"
     prior_plist_tmp="$LAUNCH_DIR/.$LABEL.plist.previous.tmp.$$"
     had_service=0
+    had_legacy_service=0
     destructive=0
     staging_cleanup() {
         status=${1:-$?}
@@ -385,7 +371,11 @@ install_service() {
             rm -rf -- "$CACHE_DIR"
         fi
         if [ "$had_service" -eq 1 ]; then
-            launchctl bootstrap "gui/$uid" "$PLIST"
+            if [ "$had_legacy_service" -eq 1 ] && [ -e "$LEGACY_PLIST" ]; then
+                launchctl bootstrap "gui/$uid" "$LEGACY_PLIST"
+            elif [ -e "$PLIST" ]; then
+                launchctl bootstrap "gui/$uid" "$PLIST"
+            fi
             echo "Replacement failed; restored previous LaunchAgent" >&2
         fi
         [ "$CACHE_REUSED" -eq 1 ] || rm -rf -- "$STAGED_CACHE"
@@ -415,11 +405,16 @@ install_service() {
     if launchctl print "gui/$uid/$LABEL" >/dev/null 2>&1; then
         had_service=1
     fi
+    if launchctl print "gui/$uid/$LEGACY_LABEL" >/dev/null 2>&1; then
+        had_service=1
+        had_legacy_service=1
+    fi
     destructive=1
     trap rollback EXIT
     trap cancel_rollback HUP INT TERM
     if [ "$had_service" -eq 1 ]; then
-        launchctl bootout "gui/$uid/$LABEL"
+        launchctl bootout "gui/$uid/$LABEL" 2>/dev/null || true
+        launchctl bootout "gui/$uid/$LEGACY_LABEL" 2>/dev/null || true
     fi
     if [ "$CACHE_REUSED" -eq 0 ]; then
         if [ -e "$CACHE_DIR" ]; then
@@ -436,6 +431,7 @@ install_service() {
         exit 1
     fi
     trap - EXIT HUP INT TERM
+    rm -f "$LEGACY_PLIST"
     [ "$CACHE_REUSED" -eq 1 ] || rm -f "$CACHE_DIR/.paladin-staged"
     if { [ "$CACHE_REUSED" -eq 0 ] && ! rm -rf -- "$prior_cache"; } ||
         ! rm -f "$prior_launcher" "$prior_plist"; then
@@ -447,22 +443,19 @@ install_service() {
 
 verify_service() {
     require_host
+    prepare_package
     BIND=$(resolve_tailscale_ip)
     validate_tailscale_ipv4 "$BIND" || {
         echo "Refusing non-Tailscale bind address: $BIND" >&2
         exit 1
     }
-    [ -x "$LAUNCHER" ] || {
-        echo "Installed launcher is missing: $LAUNCHER" >&2
+    active_plist=$PLIST
+    [ -e "$active_plist" ] || active_plist=$LEGACY_PLIST
+    [ -e "$active_plist" ] || {
+        echo "LaunchAgent plist is missing" >&2
         exit 1
     }
-    [ -f "$PLIST" ] || {
-        echo "LaunchAgent plist is missing: $PLIST" >&2
-        exit 1
-    }
-    /usr/bin/plutil -lint "$PLIST" >/dev/null
-    verify_source
-    verify_coreml
+    /usr/bin/plutil -lint "$active_plist" >/dev/null
     verify_models
 
     ping=
@@ -480,7 +473,9 @@ verify_service() {
     }
 
     uid=$(id -u)
-    service=$(launchctl print "gui/$uid/$LABEL" 2>/dev/null || true)
+    domain="gui/$uid/$LABEL"
+    launchctl print "$domain" >/dev/null 2>&1 || domain="gui/$uid/$LEGACY_LABEL"
+    service=$(launchctl print "$domain" 2>/dev/null || true)
     pid=$(printf '%s\n' "$service" | awk -F'= ' '/^[[:space:]]*pid =/{print $2; exit}')
     [ -n "$pid" ] || {
         echo "LaunchAgent has no process" >&2
@@ -496,15 +491,19 @@ verify_service() {
 
 uninstall_service() {
     uid=$(id -u)
-    if launchctl print "gui/$uid/$LABEL" >/dev/null 2>&1; then
-        launchctl bootout "gui/$uid/$LABEL"
-        if launchctl print "gui/$uid/$LABEL" >/dev/null 2>&1; then
+    for label in "$LABEL" "$LEGACY_LABEL"; do
+        if launchctl print "gui/$uid/$label" >/dev/null 2>&1; then
+            launchctl bootout "gui/$uid/$label"
+        fi
+    done
+    for label in "$LABEL" "$LEGACY_LABEL"; do
+        if launchctl print "gui/$uid/$label" >/dev/null 2>&1; then
             echo "LaunchAgent remained loaded after bootout" >&2
             exit 1
         fi
-    fi
-    rm -f "$PLIST" "$LAUNCHER"
-    echo "Uninstalled $LABEL; source, models and logs remain"
+    done
+    rm -f "$PLIST" "$LEGACY_PLIST" "$LAUNCHER"
+    echo "Uninstalled $LABEL; the Nix package, models and logs remain"
 }
 
 [ "$#" -ge 1 ] || { usage; exit 2; }
@@ -512,6 +511,7 @@ command=$1
 shift
 read_options "$@"
 case $command in
+    prepare) require_host; prepare_source ;;
     install) install_service ;;
     verify) verify_service ;;
     uninstall) uninstall_service ;;
