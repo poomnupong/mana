@@ -38,6 +38,34 @@ let
   onnxScript = onnxScriptBase.overridePythonAttrs (previous: {
     doCheck = false;
   });
+  onnxRuntime = pythonPackages.buildPythonPackage rec {
+    pname = "onnxruntime";
+    version = "1.31.0";
+    format = "wheel";
+
+    src = pkgs.fetchurl {
+      url = "https://files.pythonhosted.org/packages/e0/2b/117f94d73a3bac4276c285c47e384e1b3ea67b191aa4c7592df9d3f4a136/onnxruntime-${version}-cp313-cp313-macosx_14_0_arm64.whl";
+      hash = "sha256-C6AqRKy2IDBANU2aHxYOPzekP+rHuwXKo+DqVF7+1QU=";
+    };
+
+    dependencies = with pythonPackages; [
+      coloredlogs
+      flatbuffers
+      numpy
+      packaging
+      protobuf
+    ];
+
+    pythonImportsCheck = [ "onnxruntime" ];
+    doCheck = false;
+
+    meta = with lib; {
+      description = "ONNX Runtime 1.31.0 with Darwin CoreML";
+      homepage = "https://onnxruntime.ai/";
+      license = licenses.mit;
+      platforms = [ "aarch64-darwin" ];
+    };
+  };
   immichSource = pkgs.fetchFromGitHub {
     owner = "immich-app";
     repo = "immich";
@@ -47,6 +75,7 @@ let
   pillowJxlPlugin = pythonPackages.callPackage ./pillow-jxl-plugin.nix { };
   rapidocr = pythonPackages.callPackage ./rapidocr.nix {
     pillow = pythonPackages.pillow;
+    onnxruntime = onnxRuntime;
   };
   immichModel = pythonPackages.buildPythonPackage {
     pname = "immich-model";
@@ -87,7 +116,7 @@ let
       immichModel
       numpy
       onnxPython
-      onnxruntime
+      onnxRuntime
       opencv-python-headless
       orjson
       pillow

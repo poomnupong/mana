@@ -3,6 +3,7 @@ set -eu
 set -f
 
 IMMICH_VERSION="3.4.2"
+ONNX_RUNTIME_VERSION="1.31.0"
 MODEL_REVISION="v2"
 MODEL_CLIP_REVISION="8552324565fe68d87c85067f131dfa0711576de0"
 MODEL_FACE_REVISION="20f4da7f3cf5f630a46e8971b95e09faaa2e474d"
@@ -117,12 +118,16 @@ verify_coreml() {
     "$PYTHON" -c '
 import importlib.metadata
 import onnxruntime
+import sys
 
 providers = onnxruntime.get_available_providers()
 assert "CoreMLExecutionProvider" in providers, providers
 assert importlib.metadata.version("immich-ml") == "3.4.2"
+assert importlib.metadata.version("onnxruntime") == sys.argv[1], (
+    importlib.metadata.version("onnxruntime")
+)
 print("CoreMLExecutionProvider available")
-'
+' "$ONNX_RUNTIME_VERSION"
 }
 
 resolve_package() {
@@ -165,6 +170,50 @@ prepare_package() {
     verify_coreml
 }
 
+coreml_runtime_signature() {
+    "$PYTHON" - "$PACKAGE" "$IMMICH_VERSION" <<'PY'
+import importlib.metadata
+import json
+from pathlib import Path
+import sys
+
+from onnxruntime.capi import _pybind_state
+
+print(json.dumps({
+    "immich": sys.argv[2],
+    "package": sys.argv[1],
+    "onnxruntime": importlib.metadata.version("onnxruntime"),
+    "binding": str(Path(_pybind_state.__file__).resolve()),
+}, sort_keys=True))
+PY
+}
+
+repair_coreml_cache() {
+    local target="$1"
+    local marker="$target/.coreml-runtime.json"
+    local candidate="$target/.coreml-runtime.json.new.$$"
+    local generated_count
+    trap 'rm -f "$candidate"' EXIT HUP INT TERM
+    coreml_runtime_signature >"$candidate"
+    if [ -r "$marker" ] && cmp -s "$candidate" "$marker"; then
+        rm -f "$candidate"
+        trap - EXIT HUP INT TERM
+        return 0
+    fi
+
+    generated_count=$(find "$target" -type d -name coreml -prune -print |
+        wc -l | tr -d ' ')
+    if [ "$generated_count" -gt 0 ]; then
+        find "$target" -type d -name coreml -prune -exec rm -rf -- {} +
+        echo "Removed $generated_count stale CoreML cache director$(
+            [ "$generated_count" -eq 1 ] && printf y || printf ies
+        ) from $target; pinned model inputs were retained" >&2
+    fi
+    mv -f "$candidate" "$marker"
+    chmod 0644 "$marker"
+    trap - EXIT HUP INT TERM
+}
+
 prepare_source() {
     prepare_package
     mkdir -p "$APP_DIR" "$CACHE_DIR" "$LAUNCH_DIR" "$HOME/Library/Logs"
@@ -182,6 +231,7 @@ prepare_source() {
         verify_models "$STAGED_CACHE"
         trap - EXIT HUP INT TERM
     fi
+    repair_coreml_cache "$STAGED_CACHE"
 }
 
 install_models() {

@@ -15,7 +15,9 @@ Immich server version deployed by this repository:
 The installer fails unless the host is macOS 14+ on `arm64`, and unless the
 package reports `CoreMLExecutionProvider`. It does not substitute a
 custom model runtime. Immich 3.4.2 remains the source of the CoreML provider
-options, model names, and locked `immich-model` revision.
+options, model names, and locked `immich-model` revision. The Darwin arm64
+package pins ONNX Runtime `1.31.0` from Immich's own locked wheel; this keeps
+CoreML package generation compatible across the Nix repackaging.
 
 ## Install and verify
 
@@ -34,6 +36,10 @@ provider and package version in a clean staging directory, then atomically
 swaps the live cache and creates a user LaunchAgent at
 `~/Library/LaunchAgents/org.nix-community.home.mana-immich-ml.plist`. A failed replacement
 restores the previous LaunchAgent and model cache as one transaction. The
+runtime writes a `.coreml-runtime.json` marker after verifying the immutable
+model inputs. When the Immich package, ONNX Runtime version, or native binding
+path changes, Mana removes only generated `coreml/` subtrees and recompiles them
+from the retained pinned weights; ordinary reconciles preserve compatible graphs.
 service binds only
 the Mac's Tailscale IPv4 address on port 3003. The current Paladin candidate is
 configured for `100.69.100.23:3003`; pass `--bind` only if that address changes

@@ -188,6 +188,48 @@ done
 unset MANA_TAILSCALE_CLI
 printf 'PASS companion manifest disables services and reconcile defers without Tailscale\n'
 
+repair_root="$SANDBOX/immich-repair"
+mkdir -p "$repair_root/cache/model/v2/visual/coreml/generated"
+printf 'pinned model bytes\n' > "$repair_root/cache/model/v2/visual/model.onnx"
+cat > "$repair_root/python" <<'EOF'
+#!/bin/sh
+printf '{"binding":"runtime-a","onnxruntime":"1.24.4","package":"/nix/store/test"}\n'
+EOF
+chmod +x "$repair_root/python"
+awk '
+    /^coreml_runtime_signature\(\) \{/ { emit=1 }
+    /^prepare_source\(\) \{/ { emit=0 }
+    emit { print }
+' "$REPO_DIR/packages/immich-macos-ml/scripts/install-macos.sh" \
+    > "$repair_root/functions.sh"
+cat >> "$repair_root/test.sh" <<EOF
+#!/bin/sh
+set -eu
+PYTHON="$repair_root/python"
+PACKAGE="/nix/store/test"
+IMMICH_VERSION="3.4.2"
+. "$repair_root/functions.sh"
+repair_coreml_cache "$repair_root/cache"
+test ! -e "$repair_root/cache/model/v2/visual/coreml"
+test -f "$repair_root/cache/model/v2/visual/model.onnx"
+marker=\$(cat "$repair_root/cache/.coreml-runtime.json")
+mkdir -p "$repair_root/cache/model/v2/visual/coreml/current"
+repair_coreml_cache "$repair_root/cache"
+test -e "$repair_root/cache/model/v2/visual/coreml/current"
+test "\$(cat "$repair_root/cache/.coreml-runtime.json")" = "\$marker"
+cat > "$repair_root/python" <<'PY'
+#!/bin/sh
+printf '{"binding":"runtime-b","onnxruntime":"1.24.5","package":"/nix/store/test-new"}\\n'
+PY
+chmod +x "$repair_root/python"
+repair_coreml_cache "$repair_root/cache"
+test ! -e "$repair_root/cache/model/v2/visual/coreml"
+test -f "$repair_root/cache/model/v2/visual/model.onnx"
+EOF
+chmod +x "$repair_root/test.sh"
+"$repair_root/test.sh"
+printf 'PASS Immich CoreML cache repair preserves weights and invalidates changed runtimes\n'
+
 
 
 mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs" \
