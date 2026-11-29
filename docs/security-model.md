@@ -96,7 +96,7 @@ Mana first accepts a matching internally built stable package from the Mana
 GitHub release, verified by its published SHA-512 and an ad-hoc code signature.
 That exception is not notarized and intentionally bypasses Gatekeeper assessment
 and quarantine only after the digest and local signature match. Otherwise Mana
-accepts only the exact latest official stable bundle and refuses canary
+accepts only an exact latest stable Desktop bundle and refuses canary
 packages. Both paths avoid the thin `Hermes-Setup` source installer and its
 post-install extension/package downloads.
 

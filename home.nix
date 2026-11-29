@@ -90,7 +90,7 @@ in
 
   # Apple container services are user-scoped and do not start containers after
   # reboot. Reconcile the runtime and Hermes container once the user logs in.
-  launchd.agents.mana-hermes = {
+  launchd.agents.mana-hermes = lib.mkIf apps.hermes-agent.install {
     enable = true;
     config = {
       ProgramArguments = [
@@ -163,6 +163,11 @@ in
     {
       ".local/state/mana/apps/hermes-desktop.json".text = builtins.toJSON {
         install = apps.hermes-desktop.install;
+      };
+    }
+    {
+      ".local/state/mana/apps/hermes-agent.json".text = builtins.toJSON {
+        install = apps.hermes-agent.install;
       };
     }
   ];

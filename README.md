@@ -126,7 +126,10 @@ Native companion package installation and login startup are independent:
 
 ```nix
 # local.nix
-apps.hermes-desktop.install = false; # skip when no exact stable desktop artifact exists
+apps = {
+  hermes-desktop.install = true;
+  hermes-agent.install = false; # bundled Desktop only; no container backend
+};
 companions = {
   hermes-ocr = {
     install = true;
@@ -156,8 +159,10 @@ deprecated Homebrew `copilot` formula is AWS Copilot, not GitHub Copilot.
 Hermes Desktop is deliberately not installed through Homebrew. Mana downloads a
 complete DMG so Defender does not depend on the thin `Hermes-Setup` app to fetch
 and build extensions or a runtime afterward. Mana first checks for an exact
-source-version build in the matching `poomnupong/mana`
-`hermes-desktop-v<latest-stable-version>` release. That internal package is
+source-version build in the latest `poomnupong/mana`
+`hermes-desktop-v<version>` stable Desktop release. This stream is intentionally
+separate from the Hermes Agent patch stream: for example, the Agent 0.23.5
+release explicitly kept Desktop unchanged at 0.23.3. That internal package is
 ad-hoc code-signed and SHA-512 verified but is not notarized; otherwise Mana
 accepts the official signed stable feed only when it publishes that same exact
 latest stable version. Mana refuses all canary packages. If neither stable

@@ -128,7 +128,10 @@ if [ "$local_user" != "$current_user" ] || [ "$local_host" != "$current_host" ];
 {
   username = "$current_user";
   hostname = "$current_host";
-  apps.hermes-desktop.install = true;
+  apps = {
+    hermes-desktop.install = true;
+    hermes-agent.install = true;
+  };
   # Optional Nix-managed native companions. Enable installation first, then
   # independently choose whether each service starts at login.
   companions = {
@@ -446,8 +449,12 @@ dash_user="$(grep -E '^HERMES_DASHBOARD_BASIC_AUTH_USERNAME=' "$envf" | head -1 
 dash_pass="$(grep -E '^HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=' "$envf" | head -1 | cut -d= -f2-)"
 
 # ── 12. Hermes container ─────────────────────────────────
-log "Starting/restarting Hermes container..."
-"$REPO_DIR/hermes/run.sh" restart
+if mana_app_enabled hermes-agent; then
+    log "Starting/restarting Hermes container..."
+    "$REPO_DIR/hermes/run.sh" restart
+else
+    log "Hermes container agent is disabled by the Nix manifest."
+fi
 
 configured_model="$(awk '/^[[:space:]]*default:[[:space:]]*/ { sub(/^[[:space:]]*default:[[:space:]]*/, ""); gsub(/^['\"']|['\"']$/, ""); print; exit }' "$REPO_DIR/hermes/config.yaml")"
 model_ids="$("$REPO_DIR/libexec/mana/omlx" models 2>/dev/null || true)"
