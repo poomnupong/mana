@@ -71,15 +71,24 @@ feed_info() {
     local feed_url="$1" feed
     command -v jq >/dev/null 2>&1 || die "jq is required."
     feed="$(curl -fsSL "$feed_url")" || die "Could not fetch a Hermes Desktop release feed."
-    printf '%s' "$feed" | jq -cer '
-        {
-          version,
-          file: ([.files[] | select(.url | test("-mac-arm64\\.dmg$"))][0])
-        }
-        | select(.version | type == "string" and length > 0)
-        | select(.file.url | type == "string" and length > 0)
-        | select(.file.sha512 | type == "string" and test("^[A-Za-z0-9+/]+={0,2}$"))
-        | [.version, .file.url, .file.sha512, (.file.size // 0)] | @tsv'
+    printf '%s' "$feed" | /usr/bin/ruby -ryaml -ruri -e '
+      feed_url = ARGV.fetch(0)
+      data = YAML.safe_load(STDIN.read, aliases: false)
+      version = data.is_a?(Hash) && data["version"]
+      files = data.is_a?(Hash) ? data["files"] : nil
+      file = files.is_a?(Array) && files.find do |entry|
+        entry.is_a?(Hash) && entry["url"].is_a?(String) \
+          && entry["url"].match?(/-mac-arm64\.dmg\z/)
+      end
+      sha512 = file && file["sha512"]
+      valid = version.is_a?(String) && !version.empty? \
+        && file && file["url"].is_a?(String) && !file["url"].empty? \
+        && sha512.is_a?(String) && sha512.match?(/\A[A-Za-z0-9+\/]+={0,2}\z/)
+      exit 1 unless valid
+      url = URI.join(feed_url, file["url"]).to_s
+      puts [version, url, sha512, file["size"].to_i].join("\t")
+    ' "$feed_url" \
+        || die "The feed has no valid Apple Silicon DMG."
 }
 
 release_info() {
