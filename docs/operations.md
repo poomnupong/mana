@@ -46,22 +46,29 @@ mana immich-ml status
 mana immich-ml logs
 ```
 
-`mana bootstrap`, `mana rebuild`, and `mana update` reconcile both services after
-the Nix toolchain is active. If Tailscale is installed but not logged in, source
-configuration can still build, but service installation is deferred. Log in to
+Both services are opt-in in `local.nix`, using independent `install` and
+`launchAtBoot` switches. `mana bootstrap`, `mana rebuild`, and `mana update`
+reconcile only manifest-enabled services after the Nix toolchain is active.
+With `install = true` and `launchAtBoot = false`, Home Manager installs the
+package and LaunchAgent configuration but Mana does not start it at login.
+`mana services start <name>` starts it for the current login session.
+
+If Tailscale is installed but not logged in, Nix configuration can still
+build, but service reconciliation is deferred. Log in to
 Tailscale and run `mana doctor --fix`; the doctor reports the missing address
 instead of publishing a loopback, wildcard, or stale bind.
 
-Hermes OCR is built from [the tracked Swift package](../packages/hermes-macos-ocr)
-with Apple Vision/ImageIO. Immich uses the pinned upstream
-`b6b4b80df113656bfa4872cab31c7319e89438a9`, its frozen uv lock, and immutable
-Hugging Face revisions from
+Hermes OCR is a local flake package built from
+[the tracked Swift package](../packages/hermes-macos-ocr). Immich is a local
+Darwin override of nixpkgs' machine-learning package at pinned upstream commit
+`b6b4b80df113656bfa4872cab31c7319e89438a9`, with Nix-packaged ONNX Runtime,
+Pillow 13, Pillow JXL, and immutable Hugging Face revisions from
 [the package installer](../packages/immich-macos-ml/scripts/install-macos.sh).
-The installer verifies `CoreMLExecutionProvider`, then atomically replaces the
-LaunchAgent and model cache. A compatible existing cache with a valid
+The installer verifies `CoreMLExecutionProvider` and atomically replaces the
+model cache. A compatible existing cache with a valid
 `models.manifest.json` is adopted in place, preserving downloaded weights and
 generated CoreML graphs. Fresh installations download the three pinned models
-once; LaunchAgent/model replacement rolls back together on failure.
+once. Runtime packages remain immutable in the Nix store.
 
 These LaunchAgents run under the desktop user's authority. Tailscale admission
 and account ACLs are the network boundary. Mana verifies a 100.64.0.0/10 bind,
@@ -151,7 +158,7 @@ Bootstrap is a reconcile operation, not a promise to leave existing settings unt
 | Models, memories, workspace, named volume | Retains existing data |
 | Services and dependencies | Reconciles Nix/Brew inventory, checks runtime/app releases, and restarts oMLX/Hermes |
 | Hermes Desktop | Resolves the latest stable runtime, prefers its stable bundle, and uses a source-matching bundled canary only when needed |
-| Native companions | Builds/verifies pinned native sources, adopts compatible data, and reconciles Tailscale-bound LaunchAgents; defers while logged out |
+| Native companions | Builds local Nix packages and reconciles only `local.nix`-enabled Tailscale-bound LaunchAgents; defers while logged out |
 
 `mana rebuild` is the narrower choice for local Nix edits. `mana hermes restart`
 reloads Hermes configuration without updating its image; a missing image is built

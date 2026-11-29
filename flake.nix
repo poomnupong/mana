@@ -17,6 +17,11 @@
 
   outputs = { self, nixpkgs, nix-darwin, home-manager, ... }: let
     system = "aarch64-darwin";
+    pkgs = import nixpkgs { inherit system; };
+    companionPackages = {
+      hermes-ocr = pkgs.callPackage ./nix/hermes-ocr.nix { };
+      immich-ml = pkgs.callPackage ./nix/immich-ml.nix { };
+    };
 
     # ── Per-machine identity ─────────────────────────────────────
     # Personalization lives in ./local.nix (gitignored), so this file
@@ -28,11 +33,35 @@
     #
     # NOTE: lifecycle scripts build a temporary source from tracked files plus
     # local.nix. Ignored secrets stay out of Nix and the Git index stays clean.
-    defaults = { username = "your-username"; hostname = "your-hostname"; };
-    local    = if builtins.pathExists ./local.nix then import ./local.nix else {};
-    cfg      = defaults // local;
+    defaults = {
+      username = "your-username";
+      hostname = "your-hostname";
+      companions = {
+        hermes-ocr = {
+          install = false;
+          launchAtBoot = false;
+        };
+        immich-ml = {
+          install = false;
+          launchAtBoot = false;
+        };
+      };
+    };
+    local = if builtins.pathExists ./local.nix then import ./local.nix else {};
+    cfg = (defaults // local) // {
+      companions = pkgs.lib.recursiveUpdate
+        defaults.companions
+        (local.companions or {});
+    };
     inherit (cfg) username hostname;
   in {
+    packages.${system} = companionPackages;
+
+    checks.${system} = {
+      hermes-ocr = companionPackages.hermes-ocr;
+      immich-ml = companionPackages.immich-ml;
+    };
+
     # Empty Home Manager activation removes Mana's managed files/packages before
     # the nix-darwin uninstaller runs or a pre-Mana system is reactivated.
     darwinConfigurations."${hostname}-uninstall" = nix-darwin.lib.darwinSystem {
@@ -57,7 +86,9 @@
     };
     darwinConfigurations.${hostname} = nix-darwin.lib.darwinSystem {
       inherit system;
-      specialArgs = { inherit username; };
+      specialArgs = {
+        inherit username;
+      };
       modules = [
         ./darwin.nix
         home-manager.darwinModules.home-manager
@@ -84,7 +115,11 @@
             echo "Moving existing file '$target' to '$backup'" >&2
             ${pkgs.coreutils}/bin/mv -- "$target" "$backup"
           '';
-          home-manager.extraSpecialArgs = { inherit username; };
+          home-manager.extraSpecialArgs = {
+            inherit username;
+            inherit companionPackages;
+            companions = cfg.companions;
+          };
           home-manager.users.${username} = import ./home.nix;
         })
       ];

@@ -6,9 +6,9 @@ REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$REPO_DIR/libexec/mana/macos-companion-common"
 
 COMPANION_NAME=immich-ml
-COMPANION_LABEL=com.paladin.immich-ml
+COMPANION_LABEL=org.nix-community.home.mana-immich-ml
+COMPANION_LEGACY_LABEL=com.paladin.immich-ml
 COMPANION_PORT=3003
-COMPANION_PLIST="$HOME/Library/LaunchAgents/$COMPANION_LABEL.plist"
 COMPANION_LOG="$HOME/Library/Logs/paladin-immich-ml.log"
 COMPANION_INSTALLER="$REPO_DIR/packages/immich-macos-ml/scripts/install-macos.sh"
 COMPANION_SMOKE_SCRIPT="$REPO_DIR/packages/immich-macos-ml/scripts/macos-smoke-test.sh"
@@ -35,8 +35,7 @@ action="${1:-status}"
 case "$action" in
     sync-models)
         shift
-        "$COMPANION_INSTALLER" install "$@"
-        mana_record_install "$COMPANION_NAME"
+        companion_install "$@"
         ;;
     smoke-test)
         companion_smoke_options "${@:2}"

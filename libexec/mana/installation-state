@@ -34,10 +34,14 @@ mana_has_companion() {
     case "$1" in
         hermes-ocr)
             [ -f "$HOME/Library/LaunchAgents/com.paladin.hermes-ocr.plist" ] \
+                || [ -f "$HOME/Library/LaunchAgents/org.nix-community.home.mana-hermes-ocr.plist" ] \
+                || [ -f "$HOME/.local/state/mana/companions/hermes-ocr.json" ] \
                 || [ -e "$HOME/Library/Application Support/Paladin OCR/PaladinOCR" ]
             ;;
         immich-ml)
             [ -f "$HOME/Library/LaunchAgents/com.paladin.immich-ml.plist" ] \
+                || [ -f "$HOME/Library/LaunchAgents/org.nix-community.home.mana-immich-ml.plist" ] \
+                || [ -f "$HOME/.local/state/mana/companions/immich-ml.json" ] \
                 || [ -e "$HOME/Library/Application Support/Paladin Immich ML" ] \
                 || [ -e "$HOME/Library/Caches/Paladin Immich ML" ]
             ;;

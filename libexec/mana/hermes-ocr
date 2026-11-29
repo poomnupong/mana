@@ -6,9 +6,9 @@ REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$REPO_DIR/libexec/mana/macos-companion-common"
 
 COMPANION_NAME=hermes-ocr
-COMPANION_LABEL=com.paladin.hermes-ocr
+COMPANION_LABEL=org.nix-community.home.mana-hermes-ocr
+COMPANION_LEGACY_LABEL=com.paladin.hermes-ocr
 COMPANION_PORT=8765
-COMPANION_PLIST="$HOME/Library/LaunchAgents/$COMPANION_LABEL.plist"
 COMPANION_LOG="$HOME/Library/Logs/paladin-ocr.log"
 COMPANION_INSTALLER="$REPO_DIR/packages/hermes-macos-ocr/scripts/install-macos.sh"
 COMPANION_SMOKE_SCRIPT="$REPO_DIR/packages/hermes-macos-ocr/scripts/macos-smoke-test.sh"

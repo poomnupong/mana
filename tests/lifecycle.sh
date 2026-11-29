@@ -123,29 +123,39 @@ fi
 grep -q -- '--yes is only valid' "$SANDBOX/output"
 printf 'PASS invalid service flags are rejected\n'
 
-MANA_TAILSCALE_CLI="$SANDBOX/missing-tailscale"
-export MANA_TAILSCALE_CLI
-for companion in hermes-ocr immich-ml; do
-    output="$(/bin/bash "$REPO_DIR/bin/mana" "$companion" reconcile 2>&1)"
-    [[ "$output" == *'installation is deferred until Tailscale'* ]]
-    [[ "$output" == *'Tailscale CLI is unavailable'* ]]
-done
-unset MANA_TAILSCALE_CLI
-printf 'PASS companion reconcile defers cleanly without Tailscale\n'
-
 launchctl() {
     printf '%s\n' "$*" >> "$CALLS"
     return 0
 }
 export -f launchctl
-mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
-touch "$HOME/Library/LaunchAgents/com.paladin.hermes-ocr.plist"
+
+MANA_TAILSCALE_CLI="$SANDBOX/missing-tailscale"
+export MANA_TAILSCALE_CLI
+for companion in hermes-ocr immich-ml; do
+    output="$(/bin/bash "$REPO_DIR/bin/mana" "$companion" status 2>&1)"
+    [[ "$output" == *'Nix manifest entry is disabled'* ]]
+    output="$(/bin/bash "$REPO_DIR/bin/mana" "$companion" reconcile-managed 2>&1)"
+    [[ "$output" == *'not enabled in the Nix manifest; removed any imperative installation'* ]]
+    output="$(/bin/bash "$REPO_DIR/bin/mana" "$companion" reconcile 2>&1)"
+    [[ "$output" == *'installation is deferred until Tailscale'* ]]
+    [[ "$output" == *'Tailscale CLI is unavailable'* ]]
+done
+unset MANA_TAILSCALE_CLI
+printf 'PASS companion manifest disables services and reconcile defers without Tailscale\n'
+
+mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs" \
+    "$HOME/.local/state/mana/companions"
+touch "$HOME/Library/LaunchAgents/org.nix-community.home.mana-hermes-ocr.plist"
+printf '%s\n' '{"install":true,"launchAtBoot":false}' \
+    > "$HOME/.local/state/mana/companions/hermes-ocr.json"
 : > "$CALLS"
+output="$(/bin/bash "$REPO_DIR/bin/mana" services status hermes-ocr)"
+[[ "$output" == *'launch at boot is disabled and the service is stopped'* ]]
 /bin/bash "$REPO_DIR/bin/mana" services start hermes-ocr
 /bin/bash "$REPO_DIR/bin/mana" services stop hermes-ocr
 grep -q 'kickstart gui/' "$CALLS"
 grep -q 'bootout gui/' "$CALLS"
-printf 'PASS services dispatch native companion lifecycle controls\n'
+printf 'PASS services respect manual launch policy and dispatch lifecycle controls\n'
 
 before="$(<"$CALLS")"
 if /bin/bash "$REPO_DIR/libexec/mana/doctor" --fix </dev/null >"$SANDBOX/output" 2>&1; then

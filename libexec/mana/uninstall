@@ -22,8 +22,8 @@
 #               Preserve pre-existing/shared software and unknown ownership.
 #   omlx        Stop + remove /Applications/oMLX.app. Keeps ~/.omlx by default.
 #   hermes-desktop Remove the Mana-installed Hermes Desktop app; keep its user data.
-#   hermes-ocr  Stop/remove its LaunchAgent and binary; retain logs/backups.
-#   immich-ml   Stop/remove its LaunchAgent; retain pinned source/models/logs.
+#   hermes-ocr  Stop/remove its LaunchAgent; retain logs/backups and Nix package.
+#   immich-ml   Stop/remove its LaunchAgent; retain Nix package/models/logs.
 #   hermes      Stop + delete container + remove toolbox image.
 #               Keeps hermes-data and host files (.env, config, memories, workspace).
 #   container   Apple container runtime via /usr/local/bin/uninstall-container.sh.
@@ -42,8 +42,8 @@
 #
 # Flags:
 #   --purge        Also delete user data (all: includes Hermes host data;
-#                  omlx: ~/.omlx; hermes: hermes-data; immich-ml: source/models;
-#                  hermes-ocr: installed binary/backups; logs are removed too
+#                  omlx: ~/.omlx; hermes: hermes-data; immich-ml: models/cache;
+#                  hermes-ocr: legacy binary/backups; logs are removed too
 #                  volume; container: pass -d instead of -k).
 #   --keep-models  (all/omlx, with --purge) spare ~/.omlx/models/ (the weights).
 #   --keep-config  (all/omlx, with --purge) spare settings.json + model_settings.json.
@@ -293,7 +293,8 @@ uninstall_companion() {
     esac
     log "Planning $name uninstall:"
     warn "Removing $name interrupts the native companion endpoint until it is reinstalled."
-    echo "   - stop and remove com.paladin.$name LaunchAgent"
+    echo "   - stop and remove the Nix-managed or legacy com.paladin.$name LaunchAgent"
+    echo "   - keep the Nix manifest entry unchanged; a later mana rebuild reinstalls it"
     if [ "$PURGE" -eq 1 ]; then
         echo "   - permanently delete $app_dir"
         [ -z "$cache_dir" ] || echo "   - permanently delete $cache_dir"

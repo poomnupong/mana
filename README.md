@@ -25,8 +25,8 @@ cd ~/repo/mana
 ```
 
 Bootstrap installs missing prerequisites, reconciles Nix/Homebrew, checks the
-latest Apple container, oMLX, and Hermes Desktop releases, installs the native
-companions, seeds local settings, and starts Hermes. A companion reconcile
+latest Apple container, oMLX, and Hermes Desktop releases, reconciles any
+Nix-enabled native companions, seeds local settings, and starts Hermes. A companion reconcile
 defers cleanly with `mana doctor --fix` guidance while Tailscale is logged out.
 Persistent data is retained; bootstrap reconciles Mana-owned settings, including
 machine identity, oMLX bind/context settings, and shared keys.
@@ -91,7 +91,8 @@ mana services restart container      # warns: affects ALL containers
 mana services status container:buildkit
 ```
 
-`omlx`, `hermes`, and `container` are the initial managed service names.
+`omlx`, `hermes`, and `container` are the always-managed service names.
+Hermes OCR and Immich ML are listed as disabled unless enabled in `local.nix`.
 `container:<id>` addresses an existing container without inventing an installation
 recipe. `container:hermes-agent` uses Hermes' managed lifecycle. Stopping or
 restarting the runtime asks for confirmation; `--yes` is the automation override.
@@ -110,8 +111,8 @@ authentication gate is responding.
 | GUI apps, Copilot CLI, and any Brew formulae | `homebrew.casks` / `homebrew.brews` in [darwin.nix](darwin.nix) | Declarative Homebrew activation |
 | oMLX app | [libexec/mana/omlx](libexec/mana/omlx) | Official signed DMG; app owns its server |
 | Hermes Desktop | [libexec/mana/hermes-desktop](libexec/mana/hermes-desktop) | Official signed complete DMG; source version tracks latest stable |
-| Hermes OCR | [packages/hermes-macos-ocr](packages/hermes-macos-ocr) | Source-built Swift/Apple Vision LaunchAgent |
-| Immich ML | [packages/immich-macos-ml](packages/immich-macos-ml) | Pinned upstream source, frozen uv lock, immutable model revisions |
+| Hermes OCR | [packages/hermes-macos-ocr](packages/hermes-macos-ocr) | Local Nix Swift/Apple Vision package |
+| Immich ML | [packages/immich-macos-ml](packages/immich-macos-ml) | Local Nix package, pinned source and immutable model revisions |
 | Apple container runtime | [libexec/mana/bootstrap](libexec/mana/bootstrap) | Official package; user-scoped runtime |
 | Hermes | [hermes/Dockerfile](hermes/Dockerfile), [hermes/run.sh](hermes/run.sh) | Mana recipe and Apple container |
 | Model conversion tools | [modelops/pyproject.toml](modelops/pyproject.toml), [modelops/uv.lock](modelops/uv.lock) | Isolated `uv` environment |
@@ -120,6 +121,31 @@ authentication gate is responding.
 Activation deliberately uses forced `zap` cleanup: undeclared Brew software and
 associated cask data can be removed. Rebuilds may install newly declared packages,
 but do not upgrade existing versions. `mana update` owns those upgrades.
+
+Native companion package installation and login startup are independent:
+
+```nix
+# local.nix
+companions = {
+  hermes-ocr = {
+    install = true;
+    launchAtBoot = false;
+  };
+  immich-ml = {
+    install = true;
+    launchAtBoot = true;
+  };
+};
+```
+
+Run `mana rebuild` after changing these values. `install = false` removes the
+package and LaunchAgent from the Nix manifest; `launchAtBoot = false` keeps the
+package installed while leaving startup manual. `mana <service> start` and
+`stop` control the current login session. `mana uninstall <service>` or
+`mana <service> uninstall` is intentionally imperative: because it does not edit
+`local.nix`, the next rebuild restores a companion whose manifest still says
+`install = true`. Conversely, an imperative install while `install = false` is
+removed by the next rebuild, making the Nix manifest authoritative.
 
 GitHub Copilot CLI (`copilot-cli`), the GitHub Copilot app (`github-copilot-app`),
 and VS Code (`visual-studio-code`) are declared as Homebrew casks. Copilot CLI is
@@ -157,18 +183,18 @@ workloads.
 | Sessions, plugins, cron, caches | `hermes-data` named volume | Yes |
 | oMLX settings, key, and models | `~/.omlx/` | Yes |
 | Hermes Desktop package receipts | `~/.local/state/mana/installation/` | Yes |
-| Native OCR binary and backups | `~/Library/Application Support/Paladin OCR/` | Yes, unless component purge |
-| Immich pinned source and 1.5 GB model cache | `~/Library/{Application Support,Caches}/Paladin Immich ML/` | Yes, unless component purge |
+| Native OCR backups from older installs | `~/Library/Application Support/Paladin OCR/` | Yes, unless component purge |
+| Immich 1.5 GB model cache and generated graphs | `~/Library/Caches/Paladin Immich ML/` | Yes, unless component purge |
 | Disposable Hermes root filesystem | Apple container storage | No, on Hermes rebuild |
 
 Rebuild is **not a clean-state or incident-recovery reset**. Persistent plugins,
 configuration, and writable bind mounts survive. See [operations](docs/operations.md)
 for backup, troubleshooting, and explicit purge behavior.
 
-Hermes starts at login through Home Manager. The native companion LaunchAgents
-are reconciled by Mana and use Tailscale-only binds on ports 8765 and 3003.
-Service stop/start commands affect
-the current session; change the Nix launch agent to change login policy. LM Studio
+Hermes starts at login through Home Manager. Native companion LaunchAgents are
+Nix-managed only when enabled in `local.nix` and use Tailscale-only binds on
+ports 8765 and 3003. Mana service start/stop commands affect the current
+session; change `launchAtBoot` in the Nix manifest to change login policy. LM Studio
 is not installed. The local Ollama app is not installed; the optional Ollama Cloud
 fallback needs no local app.
 There are no ComfyUI or Open-WebUI service definitions in this repository.

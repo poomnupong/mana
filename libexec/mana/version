@@ -117,18 +117,21 @@ if [ -n "$hermes_desktop_app" ] \
 else
     row 'Hermes Desktop' 'not installed / metadata unavailable'
 fi
-ocr_binary="$HOME/Library/Application Support/Paladin OCR/PaladinOCR"
+ocr_binary="$(command -v PaladinOCR 2>/dev/null || true)"
+if [ -z "$ocr_binary" ]; then
+    ocr_binary="$HOME/Library/Application Support/Paladin OCR/PaladinOCR"
+fi
 if [ -x "$ocr_binary" ]; then
-    row 'Hermes OCR' 'native Apple Vision (installed)'
+    row 'Hermes OCR' 'Nix-managed Apple Vision package installed'
 else
     row 'Hermes OCR' 'not installed'
 fi
-immich_source="$HOME/Library/Application Support/Paladin Immich ML/source-b6b4b80df113656bfa4872cab31c7319e89438a9"
-if [ -d "$immich_source/.git" ] \
-        && [ "$(git -C "$immich_source" rev-parse HEAD 2>/dev/null)" = b6b4b80df113656bfa4872cab31c7319e89438a9 ]; then
-    row 'Immich ML' '3.4.2 CoreML (pinned source installed)'
+immich_python="$(command -v immich-ml-python 2>/dev/null || true)"
+if [ -x "$immich_python" ] \
+    && immich_version="$("$immich_python" -c 'import importlib.metadata; print(importlib.metadata.version("immich-ml"))' 2>/dev/null)"; then
+    row 'Immich ML' "$immich_version CoreML (Nix package installed)"
 else
-    row 'Immich ML' 'not installed / pinned source unavailable'
+    row 'Immich ML' 'not installed / Nix package unavailable'
 fi
 
 section 'Nix Packages (User Profile)'

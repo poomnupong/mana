@@ -7,32 +7,32 @@ Immich server version deployed by this repository:
 
 - Immich `3.4.2`
 - upstream commit `b6b4b80df113656bfa4872cab31c7319e89438a9`
-- upstream `machine-learning/uv.lock`
-- managed CPython 3.13
-- upstream ONNX Runtime `cpu` extra, whose macOS arm64 wheel includes
+- a local Nix Darwin override of nixpkgs' `immich-machine-learning`
+- Nix-packaged CPython and ONNX Runtime, including
   `CoreMLExecutionProvider`
+- Nix-packaged Pillow 13 and Pillow JXL
 
-The installer fails unless the host is macOS 14+ on `arm64`, and unless uv's
-locked environment reports `CoreMLExecutionProvider`. It does not substitute a
+The installer fails unless the host is macOS 14+ on `arm64`, and unless the
+package reports `CoreMLExecutionProvider`. It does not substitute a
 custom model runtime. Immich 3.4.2 remains the source of the CoreML provider
 options, model names, and locked `immich-model` revision.
 
 ## Install and verify
 
-Run from this directory after installing Git and uv on `poom-mbp2`:
+The Nix package and Mana command are the supported installation path:
 
 ```sh
-./scripts/install-macos.sh install
-./scripts/macos-smoke-test.sh
+nix build .#immich-ml
+mana immich-ml install
 ```
 
-`install` checks the exact upstream commit, runs `uv sync --frozen --extra cpu`,
-and adopts an existing cache only when its immutable model manifest and file
+`install` uses the immutable Nix runtime and adopts an existing cache only when
+its immutable model manifest and file
 digests verify. Otherwise it downloads the three configured model repositories at immutable Hugging Face
 `v2` commit revisions, checks a per-file model-cache manifest, the CoreML
 provider and package version in a clean staging directory, then atomically
 swaps the live cache and creates a user LaunchAgent at
-`~/Library/LaunchAgents/com.paladin.immich-ml.plist`. A failed replacement
+`~/Library/LaunchAgents/org.nix-community.home.mana-immich-ml.plist`. A failed replacement
 restores the previous LaunchAgent and model cache as one transaction. The
 service binds only
 the Mac's Tailscale IPv4 address on port 3003. The current Paladin candidate is
@@ -53,7 +53,7 @@ mana immich-ml status
 mana immich-ml smoke-test
 ```
 
-`verify` checks the tracked source revision and a frozen offline uv environment,
+`verify` checks the packaged runtime version,
 the immutable model inputs, the CoreML provider, the exact listener, and
 upstream `GET /ping -> pong`. The LaunchAgent sets Hugging Face and Transformers
 to offline mode, so missing inputs fail rather than downloading mutable `main`
@@ -65,7 +65,7 @@ CoreML graphs created during inference are allowed as
 generated cache data and are not treated as pinned inputs. The smoke script
 additionally performs native CLIP, face and OCR `/predict` calls on a generated
 image. `uninstall` fails explicitly if an existing LaunchAgent cannot be
-unloaded; once removed, it retains the pinned source, model cache, and logs for
+unloaded; once removed, it retains the Nix package, model cache, and logs for
 recovery or diagnosis. No API key is configured.
 
 The installed service intentionally has no application authentication.

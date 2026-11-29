@@ -1,5 +1,48 @@
-{ pkgs, username, ... }:
+{
+  pkgs,
+  lib,
+  username,
+  companions,
+  companionPackages,
+  ...
+}:
 
+let
+  hermesOcr = companions."hermes-ocr";
+  immichMl = companions."immich-ml";
+  companionPath = name:
+    ".local/state/mana/companions/${name}.json";
+
+  resolveTailscaleIp = ''
+    tailscale="/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+    if [ ! -x "$tailscale" ]; then
+      echo "Tailscale CLI is unavailable; log in before starting this companion." >&2
+      exit 1
+    fi
+    bind="$("$tailscale" ip -4 2>/dev/null | /usr/bin/sed -n '1p')"
+    case "$bind" in
+      100.6[4-9].*|100.[789][0-9].*|100.1[01][0-9].*|100.12[0-7].*) ;;
+      *)
+        echo "Tailscale has no usable IPv4 address; log in first." >&2
+        exit 1
+        ;;
+    esac
+  '';
+
+  hermesOcrLauncher = pkgs.writeShellScript "mana-hermes-ocr" ''
+    set -eu
+    ${resolveTailscaleIp}
+    exec ${companionPackages."hermes-ocr"}/bin/PaladinOCR \
+      --bind "$bind" --port 8765
+  '';
+
+  immichMlLauncher = pkgs.writeShellScript "mana-immich-ml" ''
+    set -eu
+    ${resolveTailscaleIp}
+    exec ${companionPackages."immich-ml"}/bin/immich-ml-server \
+      --host "$bind" --port 3003
+  '';
+in
 {
   home.username = username;
   home.homeDirectory = "/Users/${username}";
@@ -10,7 +53,8 @@
   manual.manpages.enable = false;
 
   # ── CLI packages ──────────────────────────────────────────────
-  home.packages = with pkgs; [
+  home.packages =
+    (with pkgs; [
     # Core utils
     jq
     iperf3
@@ -35,7 +79,13 @@
 
     # Fonts (Nerd Fonts)
     nerd-fonts.fira-code
-  ];
+    ])
+    ++ lib.optionals hermesOcr.install [
+      companionPackages."hermes-ocr"
+    ]
+    ++ lib.optionals immichMl.install [
+      companionPackages."immich-ml"
+    ];
 
   # Apple container services are user-scoped and do not start containers after
   # reboot. Reconcile the runtime and Hermes container once the user logs in.
@@ -56,6 +106,60 @@
       StandardErrorPath = "/Users/${username}/Library/Logs/mana-hermes.log";
     };
   };
+
+  launchd.agents.mana-hermes-ocr = lib.mkIf hermesOcr.install {
+    enable = true;
+    config = {
+      ProgramArguments = [ "${hermesOcrLauncher}" ];
+      EnvironmentVariables.HOME = "/Users/${username}";
+      RunAtLoad = hermesOcr.launchAtBoot;
+      KeepAlive = hermesOcr.launchAtBoot;
+      ThrottleInterval = 5;
+      ProcessType = "Background";
+      StandardOutPath = "/Users/${username}/Library/Logs/paladin-ocr.log";
+      StandardErrorPath = "/Users/${username}/Library/Logs/paladin-ocr.log";
+    };
+  };
+
+  launchd.agents.mana-immich-ml = lib.mkIf immichMl.install {
+    enable = true;
+    config = {
+      ProgramArguments = [ "${immichMlLauncher}" ];
+      EnvironmentVariables = {
+        HOME = "/Users/${username}";
+        MACHINE_LEARNING_REQUEST_THREADS = "1";
+        MACHINE_LEARNING_MODEL_INTRA_OP_THREADS = "2";
+        MACHINE_LEARNING_MODEL_REVISION = "v2";
+        MACHINE_LEARNING_CACHE_FOLDER = "/Users/${username}/Library/Caches/Paladin Immich ML";
+        MPLCONFIGDIR = "/Users/${username}/Library/Caches/Paladin Immich ML";
+        XDG_CACHE_HOME = "/Users/${username}/Library/Caches/Paladin Immich ML";
+        HF_HUB_OFFLINE = "1";
+        TRANSFORMERS_OFFLINE = "1";
+        OBJC_DISABLE_INITIALIZE_FORK_SAFETY = "YES";
+      };
+      RunAtLoad = immichMl.launchAtBoot;
+      KeepAlive = immichMl.launchAtBoot;
+      ThrottleInterval = 5;
+      ProcessType = "Background";
+      StandardOutPath = "/Users/${username}/Library/Logs/paladin-immich-ml.log";
+      StandardErrorPath = "/Users/${username}/Library/Logs/paladin-immich-ml.log";
+    };
+  };
+
+  home.file = lib.mkMerge [
+    (lib.mkIf hermesOcr.install {
+      "${companionPath "hermes-ocr"}".text = builtins.toJSON {
+        install = true;
+        launchAtBoot = hermesOcr.launchAtBoot;
+      };
+    })
+    (lib.mkIf immichMl.install {
+      "${companionPath "immich-ml"}".text = builtins.toJSON {
+        install = true;
+        launchAtBoot = immichMl.launchAtBoot;
+      };
+    })
+  ];
 
   # ── Zsh ───────────────────────────────────────────────────────
   programs.zsh = {

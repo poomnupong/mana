@@ -37,35 +37,142 @@ companion_tailscale_ip() {
 }
 
 companion_domain() {
+    local legacy_domain
+    legacy_domain="gui/$(id -u)/${COMPANION_LEGACY_LABEL:-$COMPANION_LABEL}"
+    if ! launchctl print "gui/$(id -u)/$COMPANION_LABEL" >/dev/null 2>&1 \
+        && launchctl print "$legacy_domain" >/dev/null 2>&1; then
+        printf '%s\n' "$legacy_domain"
+        return
+    fi
     printf 'gui/%s/%s\n' "$(id -u)" "$COMPANION_LABEL"
 }
 
-companion_start() {
+companion_manifest_file() {
+    printf '%s\n' "$HOME/.local/state/mana/companions/$COMPANION_NAME.json"
+}
+
+companion_manifest_install() {
+    local manifest
+    manifest="$(companion_manifest_file)"
+    [ -r "$manifest" ] && [ "$(jq -r '.install // false' "$manifest" 2>/dev/null)" = true ]
+}
+
+companion_manifest_launch_at_boot() {
+    local manifest
+    manifest="$(companion_manifest_file)"
+    [ -r "$manifest" ] && [ "$(jq -r '.launchAtBoot // false' "$manifest" 2>/dev/null)" = true ]
+}
+
+companion_plist() {
+    local candidate
+    for candidate in \
+        "$HOME/Library/LaunchAgents/org.nix-community.home.mana-$COMPANION_NAME.plist" \
+        "$HOME/Library/LaunchAgents/${COMPANION_LEGACY_LABEL:-$COMPANION_LABEL}.plist" \
+        "$HOME/Library/LaunchAgents/$COMPANION_LABEL.plist"; do
+        if [ -e "$candidate" ]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+companion_package() {
+    local package
+    package="$(nix build --no-link --print-out-paths \
+        "$REPO_DIR#$COMPANION_NAME")"
+    case "$package" in
+        /nix/store/*)
+            printf '%s\n' "$package"
+            ;;
+        *)
+            companion_die "Nix did not return a store path for $COMPANION_NAME."
+            ;;
+    esac
+}
+
+companion_gcroot() {
+    printf '%s\n' "$HOME/.local/state/mana/gcroots/$COMPANION_NAME"
+}
+
+companion_remove_legacy() {
     local domain
-    domain="$(companion_domain)"
-    [ -f "$COMPANION_PLIST" ] || companion_die "$COMPANION_LABEL is not installed; run: mana $COMPANION_NAME install"
+    [ -n "${COMPANION_LEGACY_LABEL:-}" ] || return 0
+    domain="gui/$(id -u)/$COMPANION_LEGACY_LABEL"
     if launchctl print "$domain" >/dev/null 2>&1; then
+        launchctl bootout "$domain"
+    fi
+    rm -f "$HOME/Library/LaunchAgents/$COMPANION_LEGACY_LABEL.plist"
+}
+
+companion_remove_imperative_install() {
+    companion_stop
+    companion_remove_legacy
+    rm -f "$HOME/Library/LaunchAgents/$COMPANION_LABEL.plist"
+    rm -f "$(companion_gcroot)"
+}
+
+companion_record_package() {
+    local package="$1" root
+    root="$(companion_gcroot)"
+    mkdir -p "$(dirname "$root")"
+    nix-store --add-root "$root" --indirect -r "$package" >/dev/null
+}
+
+companion_install() {
+    local package
+    package="$(companion_package)"
+    if companion_manifest_install && companion_plist >/dev/null 2>&1; then
+        "$COMPANION_INSTALLER" prepare --package "$package"
+        companion_start
+    else
+        "$COMPANION_INSTALLER" install --package "$package" "$@"
+    fi
+    companion_record_package "$package"
+    mana_record_install "$COMPANION_NAME"
+}
+
+companion_loaded() {
+    launchctl print "$(companion_domain)" >/dev/null 2>&1
+}
+
+companion_running() {
+    launchctl print "$(companion_domain)" 2>/dev/null \
+        | awk -F'= ' '/^[[:space:]]*pid =/{found=1} END {exit !found}'
+}
+
+companion_start() {
+    local domain plist
+    domain="$(companion_domain)"
+    plist="$(companion_plist)" \
+        || companion_die "$COMPANION_LABEL is not installed; run: mana $COMPANION_NAME install"
+    if companion_loaded; then
         launchctl kickstart "$domain"
     else
-        launchctl bootstrap "gui/$(id -u)" "$COMPANION_PLIST"
+        launchctl bootstrap "gui/$(id -u)" "$plist"
+        launchctl kickstart "$domain"
     fi
 }
 
 companion_stop() {
-    local domain
-    domain="$(companion_domain)"
-    launchctl print "$domain" >/dev/null 2>&1 || return 0
-    launchctl bootout "$domain"
+    local label
+    for label in "$COMPANION_LABEL" "${COMPANION_LEGACY_LABEL:-$COMPANION_LABEL}"; do
+        if launchctl print "gui/$(id -u)/$label" >/dev/null 2>&1; then
+            launchctl bootout "gui/$(id -u)/$label"
+        fi
+    done
 }
 
 companion_restart() {
-    local domain
+    local domain plist
     domain="$(companion_domain)"
-    [ -f "$COMPANION_PLIST" ] || companion_die "$COMPANION_LABEL is not installed; run: mana $COMPANION_NAME install"
-    if launchctl print "$domain" >/dev/null 2>&1; then
+    plist="$(companion_plist)" \
+        || companion_die "$COMPANION_LABEL is not installed; run: mana $COMPANION_NAME install"
+    if companion_loaded; then
         launchctl kickstart -k "$domain"
     else
-        launchctl bootstrap "gui/$(id -u)" "$COMPANION_PLIST"
+        launchctl bootstrap "gui/$(id -u)" "$plist"
+        launchctl kickstart "$domain"
     fi
 }
 
@@ -92,27 +199,73 @@ companion_smoke_options() {
 }
 
 companion_dispatch() {
-    local action="${1:-status}" ip
+    local action="${1:-status}" ip package
     if [ "$#" -gt 0 ]; then
         shift
     fi
     case "$action" in
-        status) "$COMPANION_INSTALLER" verify "$@" ;;
-        install)
-            "$COMPANION_INSTALLER" install "$@"
-            mana_record_install "$COMPANION_NAME"
+        status)
+            if ! companion_manifest_install && ! companion_plist >/dev/null 2>&1; then
+                echo "$COMPANION_NAME is not installed (Nix manifest entry is disabled)."
+                return 0
+            fi
+            if ! companion_running; then
+                if companion_manifest_install \
+                    && ! companion_manifest_launch_at_boot; then
+                    echo "$COMPANION_NAME is installed; launch at boot is disabled and the service is stopped."
+                    return 0
+                fi
+                echo "$COMPANION_NAME is installed but not loaded." >&2
+                return 1
+            fi
+            "$COMPANION_INSTALLER" verify "$@"
             ;;
+        install) companion_install "$@" ;;
         reconcile)
+            if companion_manifest_install; then
+                companion_dispatch reconcile-managed "$@"
+                return 0
+            fi
             if ! ip="$(companion_tailscale_ip)"; then
                 companion_warn "$COMPANION_NAME installation is deferred until Tailscale has an address."
                 return 0
             fi
+            package="$(companion_package)"
             if "$COMPANION_INSTALLER" verify --bind "$ip" --port "$COMPANION_PORT" \
                     >/dev/null 2>&1; then
                 companion_log "$COMPANION_NAME is already installed and healthy at $ip:$COMPANION_PORT."
                 return 0
             fi
-            "$COMPANION_INSTALLER" install --bind "$ip" --port "$COMPANION_PORT"
+            "$COMPANION_INSTALLER" install --package "$package" \
+                --bind "$ip" --port "$COMPANION_PORT"
+            companion_record_package "$package"
+            mana_record_install "$COMPANION_NAME"
+            ;;
+        reconcile-managed)
+            if ! companion_manifest_install; then
+                companion_remove_imperative_install
+                companion_log "$COMPANION_NAME is not enabled in the Nix manifest; removed any imperative installation."
+                return 0
+            fi
+            if ! ip="$(companion_tailscale_ip)"; then
+                companion_warn "$COMPANION_NAME reconciliation is deferred until Tailscale has an address."
+                return 0
+            fi
+            package="$(companion_package)"
+            "$COMPANION_INSTALLER" prepare --package "$package"
+            companion_remove_legacy
+            if companion_manifest_launch_at_boot; then
+                if "$COMPANION_INSTALLER" verify --bind "$ip" \
+                    --port "$COMPANION_PORT" >/dev/null 2>&1; then
+                    companion_log "$COMPANION_NAME is healthy at $ip:$COMPANION_PORT."
+                else
+                    companion_restart
+                    "$COMPANION_INSTALLER" verify --bind "$ip" \
+                        --port "$COMPANION_PORT"
+                fi
+            else
+                companion_log "$COMPANION_NAME is installed; launch at boot is disabled."
+            fi
             mana_record_install "$COMPANION_NAME"
             ;;
         start) companion_start ;;
@@ -125,6 +278,7 @@ companion_dispatch() {
             ;;
         uninstall)
             "$COMPANION_INSTALLER" uninstall
+            rm -f "$(companion_gcroot)"
             ;;
         -h|--help)
             companion_help

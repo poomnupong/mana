@@ -2,18 +2,19 @@
 set -eu
 set -f
 
-LABEL="com.paladin.hermes-ocr"
+LABEL="org.nix-community.home.mana-hermes-ocr"
+LEGACY_LABEL="com.paladin.hermes-ocr"
 APP_DIR="$HOME/Library/Application Support/Paladin OCR"
 LAUNCH_DIR="$HOME/Library/LaunchAgents"
 PLIST="$LAUNCH_DIR/$LABEL.plist"
+LEGACY_PLIST="$LAUNCH_DIR/$LEGACY_LABEL.plist"
 LOG="$HOME/Library/Logs/paladin-ocr.log"
-BIN="$APP_DIR/PaladinOCR"
-SOURCE_ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+LEGACY_BIN="$APP_DIR/PaladinOCR"
 TAILSCALE="${MANA_TAILSCALE_CLI:-/Applications/Tailscale.app/Contents/MacOS/Tailscale}"
 DEFAULT_PORT=8765
 
 usage() {
-    printf 'Usage: %s {install|verify|uninstall} [--bind TAILSCALE_IPV4] [--port PORT]\n' "$0" >&2
+    printf 'Usage: %s {prepare|install|verify|uninstall} [--package NIX_STORE_PATH] [--bind TAILSCALE_IPV4] [--port PORT]\n' "$0" >&2
 }
 
 resolve_tailscale_ip() {
@@ -51,8 +52,14 @@ validate_ipv4() {
 read_options() {
     BIND=
     PORT=$DEFAULT_PORT
+    PACKAGE=
     while [ "$#" -gt 0 ]; do
         case $1 in
+            --package)
+                [ "$#" -ge 2 ] || { usage; exit 2; }
+                PACKAGE=$2
+                shift 2
+                ;;
             --bind)
                 [ "$#" -ge 2 ] || { usage; exit 2; }
                 BIND=$2
@@ -75,6 +82,22 @@ read_options() {
     [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || {
         echo "port must be between 1 and 65535" >&2
         exit 2
+    }
+}
+
+prepare_package() {
+    [ -n "$PACKAGE" ] || {
+        echo "--package is required" >&2
+        exit 2
+    }
+    case "$PACKAGE" in
+        /nix/store/*) ;;
+        *) echo "Package must be a Nix store path: $PACKAGE" >&2; exit 2 ;;
+    esac
+    BIN="$PACKAGE/bin/PaladinOCR"
+    [ -x "$BIN" ] || {
+        echo "Hermes OCR package is missing $BIN" >&2
+        exit 1
     }
 }
 
@@ -104,42 +127,31 @@ EOF
 }
 
 install_service() {
+    prepare_package
     BIND=$(resolve_tailscale_ip)
     validate_ipv4 "$BIND" || {
         echo "Refusing non-Tailscale bind address: $BIND" >&2
         exit 1
     }
 
-    cd "$SOURCE_ROOT"
-    swift build -c release --product PaladinOCR
-    built="$SOURCE_ROOT/.build/release/PaladinOCR"
-    [ -x "$built" ] || {
-        echo "Release binary was not produced" >&2
-        exit 1
-    }
-
-    mkdir -p "$APP_DIR" "$LAUNCH_DIR" "$HOME/Library/Logs"
-    if [ -x "$BIN" ] && ! cmp -s "$built" "$BIN"; then
-        backup="$APP_DIR/PaladinOCR.backup.$(date '+%Y%m%dT%H%M%S')"
-        cp -p "$BIN" "$backup"
-        echo "Preserved previous binary at $backup"
-    fi
-    candidate="$APP_DIR/.PaladinOCR.new.$$"
+    mkdir -p "$LAUNCH_DIR" "$HOME/Library/Logs"
     plist_candidate="$LAUNCH_DIR/.$LABEL.plist.new.$$"
-    trap 'rm -f "$candidate" "$plist_candidate"' EXIT HUP INT TERM
-    cp -p "$built" "$candidate"
-    chmod 0755 "$candidate"
-    mv -f "$candidate" "$BIN"
+    trap 'rm -f "$plist_candidate"' EXIT HUP INT TERM
     write_plist "$plist_candidate"
     /usr/bin/plutil -lint "$plist_candidate" >/dev/null
     mv -f "$plist_candidate" "$PLIST"
     trap - EXIT HUP INT TERM
 
     uid=$(id -u)
-    launchctl bootout "gui/$uid/$LABEL" 2>/dev/null || true
+    for label in "$LABEL" "$LEGACY_LABEL"; do
+        if launchctl print "gui/$uid/$label" >/dev/null 2>&1; then
+            launchctl bootout "gui/$uid/$label"
+        fi
+    done
     launchctl bootstrap "gui/$uid" "$PLIST"
     echo "Installed $LABEL at $BIND:$PORT"
     verify_service
+    rm -f "$LEGACY_PLIST"
 }
 
 verify_service() {
@@ -148,18 +160,20 @@ verify_service() {
         echo "Refusing non-Tailscale bind address: $BIND" >&2
         exit 1
     }
-    [ -x "$BIN" ] || { echo "Installed binary is missing: $BIN" >&2; exit 1; }
-    [ -f "$PLIST" ] || { echo "LaunchAgent plist is missing: $PLIST" >&2; exit 1; }
-    /usr/bin/plutil -lint "$PLIST" >/dev/null
-    /usr/libexec/PlistBuddy -c "Print :ProgramArguments:0" "$PLIST" | grep -Fx "$BIN" >/dev/null
-    /usr/libexec/PlistBuddy -c "Print :ProgramArguments:2" "$PLIST" | grep -Fx "$BIND" >/dev/null
-    /usr/libexec/PlistBuddy -c "Print :ProgramArguments:4" "$PLIST" | grep -Fx "$PORT" >/dev/null
+    active_plist=$PLIST
+    [ -e "$active_plist" ] || active_plist=$LEGACY_PLIST
+    [ -e "$active_plist" ] || { echo "LaunchAgent plist is missing" >&2; exit 1; }
+    /usr/bin/plutil -lint "$active_plist" >/dev/null
+    program=$(/usr/libexec/PlistBuddy -c "Print :ProgramArguments:0" "$active_plist")
+    [ -x "$program" ] || { echo "Installed program is missing: $program" >&2; exit 1; }
 
     uid=$(id -u)
+    domain="gui/$uid/$LABEL"
+    launchctl print "$domain" >/dev/null 2>&1 || domain="gui/$uid/$LEGACY_LABEL"
     pid=
     attempt=0
     while [ "$attempt" -lt 50 ]; do
-        service=$(launchctl print "gui/$uid/$LABEL" 2>/dev/null || true)
+        service=$(launchctl print "$domain" 2>/dev/null || true)
         pid=$(printf '%s\n' "$service" | awk -F'= ' '/^[[:space:]]*pid =/{print $2; exit}')
         [ -n "$pid" ] && break
         attempt=$((attempt + 1))
@@ -195,9 +209,13 @@ verify_service() {
 
 uninstall_service() {
     uid=$(id -u)
-    launchctl bootout "gui/$uid/$LABEL" 2>/dev/null || true
-    rm -f "$PLIST" "$BIN"
-    echo "Uninstalled $LABEL; logs and preserved PaladinOCR.backup.* files remain"
+    for label in "$LABEL" "$LEGACY_LABEL"; do
+        if launchctl print "gui/$uid/$label" >/dev/null 2>&1; then
+            launchctl bootout "gui/$uid/$label"
+        fi
+    done
+    rm -f "$PLIST" "$LEGACY_PLIST" "$LEGACY_BIN"
+    echo "Uninstalled $LABEL; the Nix package, logs and preserved PaladinOCR.backup.* files remain"
 }
 
 [ "$#" -ge 1 ] || { usage; exit 2; }
@@ -205,6 +223,7 @@ command=$1
 shift
 read_options "$@"
 case $command in
+    prepare) prepare_package ;;
     install) install_service ;;
     verify) verify_service ;;
     uninstall) uninstall_service ;;
