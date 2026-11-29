@@ -69,7 +69,8 @@ app_version() {
 feed_info() {
     local feed_url="$1" feed
     command -v jq >/dev/null 2>&1 || die "jq is required."
-    feed="$(curl -fsSL "$feed_url")" || die "Could not fetch a Hermes Desktop release feed."
+    feed="$(curl -fsSL --retry 3 --retry-all-errors "$feed_url")" \
+        || die "Could not fetch a Hermes Desktop release feed."
     printf '%s' "$feed" | /usr/bin/ruby -ryaml -ruri -e '
       feed_url = ARGV.fetch(0)
       data = YAML.safe_load(STDIN.read, aliases: false)
@@ -96,7 +97,8 @@ release_info() {
     command -v jq >/dev/null 2>&1 || die "jq is required."
     desired_version="${MANA_HERMES_DESKTOP_VERSION:-}"
     if [ -z "$desired_version" ]; then
-        release="$(curl -fsSL -H 'Accept: application/vnd.github+json' \
+        release="$(curl -fsSL --retry 3 --retry-all-errors \
+            -H 'Accept: application/vnd.github+json' \
             "$DESKTOP_RELEASES_API")" \
             || die "Could not resolve the latest stable Hermes Desktop release."
         desired_version="$(printf '%s' "$release" | jq -er '
@@ -110,7 +112,7 @@ release_info() {
         | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
         || die "MANA_HERMES_DESKTOP_VERSION must be a stable X.Y.Z version."
 
-    if internal="$(curl -fsSL \
+    if internal="$(curl -fsSL --retry 3 --retry-all-errors \
         "https://api.github.com/repos/$MANA_RELEASE_REPOSITORY/releases/tags/hermes-desktop-v$desired_version" 2>/dev/null)"; then
         internal_dmg="$(printf '%s' "$internal" | jq -cer --arg name "HermesBundled-$desired_version-mac-arm64.dmg" '
             [.assets[] | select(.name == $name)][0]
@@ -122,7 +124,8 @@ release_info() {
             | select(type == "string" and length > 0)')" \
             || die "Hermes Desktop release hermes-desktop-v$desired_version has no checksum."
         checksum_url="$internal_checksum"
-        checksum="$(curl -fsSL "$checksum_url" | awk 'NR == 1 { print $1 }')"
+        checksum="$(curl -fsSL --retry 3 --retry-all-errors "$checksum_url" \
+            | awk 'NR == 1 { print $1 }')"
         printf '%s' "$checksum" | grep -Eq '^[[:xdigit:]]{128}$' \
             || die "The Mana Hermes Desktop release has an invalid SHA-512."
         warn "Using Mana's exact $desired_version internal stable build (ad-hoc signed; checksum-verified)."
