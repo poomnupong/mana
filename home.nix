@@ -9,7 +9,6 @@
 }:
 
 let
-  encodeWorker = companions."encode-worker";
   hermesOcr = companions."hermes-ocr";
   immichMl = companions."immich-ml";
   companionPath = name:
@@ -43,13 +42,6 @@ let
     ${resolveTailscaleIp}
     exec ${companionPackages."immich-ml"}/bin/immich-ml-server \
       --host "$bind" --port 3003
-  '';
-
-  encodeWorkerLauncher = pkgs.writeShellScript "mana-encode-worker" ''
-    set -eu
-    exec ${companionPackages."encode-worker"}/bin/mana-encode-worker run \
-      --token-file "/Users/${username}/.config/mana/encode-worker.token" \
-      --config-file "/Users/${username}/.local/state/mana/companions/encode-worker/config.json"
   '';
 in
 {
@@ -89,9 +81,6 @@ in
     # Fonts (Nerd Fonts)
     nerd-fonts.fira-code
     ])
-    ++ lib.optionals encodeWorker.install [
-      companionPackages."encode-worker"
-    ]
     ++ lib.optionals hermesOcr.install [
       companionPackages."hermes-ocr"
     ]
@@ -133,22 +122,6 @@ in
     };
   };
 
-  launchd.agents.mana-encode-worker = lib.mkIf encodeWorker.install {
-    enable = true;
-    config = {
-      ProgramArguments = [ "${encodeWorkerLauncher}" ];
-      EnvironmentVariables.HOME = "/Users/${username}";
-      RunAtLoad = encodeWorker.launchAtBoot;
-      KeepAlive = lib.mkIf encodeWorker.launchAtBoot {
-        SuccessfulExit = false;
-      };
-      ThrottleInterval = 5;
-      ProcessType = "Background";
-      StandardOutPath = "/Users/${username}/Library/Logs/mana-encode-worker.log";
-      StandardErrorPath = "/Users/${username}/Library/Logs/mana-encode-worker.log";
-    };
-  };
-
   launchd.agents.mana-immich-ml = lib.mkIf immichMl.install {
     enable = true;
     config = {
@@ -175,12 +148,6 @@ in
   };
 
   home.file = lib.mkMerge [
-    (lib.mkIf encodeWorker.install {
-      "${companionPath "encode-worker"}".text = builtins.toJSON {
-        install = true;
-        launchAtBoot = encodeWorker.launchAtBoot;
-      };
-    })
     (lib.mkIf hermesOcr.install {
       "${companionPath "hermes-ocr"}".text = builtins.toJSON {
         install = true;
@@ -234,7 +201,6 @@ in
           'services:review and control managed services and Apple containers'
           'omlx:install, update, and control the oMLX app/server'
           'hermes-desktop:install or inspect the bundled Hermes Desktop app'
-          'encode-worker:register, test, and control Paladin hardware encoding'
           'hermes-ocr:install, test, and control Apple Vision OCR'
           'immich-ml:install, sync, test, and control Immich CoreML ML'
           'hermes:control or chat with the Hermes container'
@@ -260,10 +226,6 @@ in
           hermes-ocr)
             subcommands=(status install start stop restart logs smoke-test)
             _describe 'Hermes OCR command' subcommands
-            ;;
-          encode-worker)
-            subcommands=(register install reconcile start stop restart status logs smoke-test uninstall)
-            _describe 'Encode worker command' subcommands
             ;;
           immich-ml)
             subcommands=(status install sync-models start stop restart logs smoke-test)

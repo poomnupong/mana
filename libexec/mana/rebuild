@@ -66,4 +66,3 @@ fi
 # than making bootstrap/rebuild fail or publishing an invalid bind.
 "$REPO_DIR/libexec/mana/hermes-ocr" reconcile-managed
 "$REPO_DIR/libexec/mana/immich-ml" reconcile-managed
-"$REPO_DIR/libexec/mana/encode-worker" reconcile-managed

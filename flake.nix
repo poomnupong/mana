@@ -19,7 +19,6 @@
     system = "aarch64-darwin";
     pkgs = import nixpkgs { inherit system; };
     companionPackages = {
-      encode-worker = pkgs.callPackage ./nix/encode-worker.nix { };
       hermes-ocr = pkgs.callPackage ./nix/hermes-ocr.nix { };
       immich-ml = pkgs.callPackage ./nix/immich-ml.nix { };
     };
@@ -38,10 +37,6 @@
       username = "your-username";
       hostname = "your-hostname";
       companions = {
-        encode-worker = {
-          install = false;
-          launchAtBoot = false;
-        };
         hermes-ocr = {
           install = false;
           launchAtBoot = false;
@@ -70,7 +65,6 @@
     packages.${system} = companionPackages;
 
     checks.${system} = {
-      encode-worker = companionPackages.encode-worker;
       hermes-ocr = companionPackages.hermes-ocr;
       immich-ml = companionPackages.immich-ml;
     };

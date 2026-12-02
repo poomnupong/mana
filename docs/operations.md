@@ -30,12 +30,11 @@ remain the responsibility of their own installation recipes.
 
 ## Native macOS Companions
 
-Mana owns host-native, user-scoped LaunchAgents. The OCR and ML services bind
-only to the Mac's Tailscale IPv4 address:
+Mana owns two host-native, user-scoped LaunchAgents. Both bind only to the Mac's
+Tailscale IPv4 address and have no application authentication:
 
 - `mana hermes-ocr` controls Apple Vision OCR at `:8765`.
 - `mana immich-ml` controls pinned Immich 3.4.2 CoreML inference at `:3003`.
-- `mana encode-worker` controls an outbound-only Paladin v1 encode worker.
 
 ```bash
 mana services status hermes-ocr
@@ -45,12 +44,9 @@ mana hermes-ocr smoke-test
 mana immich-ml sync-models
 mana immich-ml status
 mana immich-ml logs
-mana encode-worker register --token-stdin
-mana encode-worker status
-mana encode-worker smoke-test
 ```
 
-All native companions are opt-in in `local.nix`, using independent `install` and
+Both services are opt-in in `local.nix`, using independent `install` and
 `launchAtBoot` switches. `mana bootstrap`, `mana rebuild`, and `mana update`
 reconcile only manifest-enabled services after the Nix toolchain is active.
 With `install = true` and `launchAtBoot = false`, Home Manager installs the
@@ -80,17 +76,6 @@ but it cannot prove an account-wide Tailscale policy. `mana immich-ml smoke-test
 uses the managed endpoint and requires
 `IMMICH_ML_SMOKE_FACE_IMAGE`; `mana hermes-ocr smoke-test` uses an isolated
 18765 listener and does not restart the live OCR LaunchAgent.
-
-The encode worker polls `http://100.104.86.7:9129` by default and supports
-registration-time `--hub-url` and `--worker-id` overrides. It stores its bearer
-token at `~/.config/mana/encode-worker.token` (mode `0600`); only the token-file
-path is present in the LaunchAgent arguments. Registration settings live below
-`~/.local/state/mana/companions/encode-worker/`; isolated per-attempt state uses
-`~/.cache/mana/encode-worker/` and is removed in `finally`. A revoked lease
-terminates `ffmpeg` and prevents artifact upload. `mana encode-worker smoke-test`
-uses an isolated `/tmp` mock
-hub and real M-series `h264_videotoolbox` and 10-bit `hevc_videotoolbox`
-encoders; it does not touch either live companion LaunchAgent.
 
 For a VM startup error before Hermes executes:
 

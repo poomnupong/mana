@@ -90,7 +90,7 @@ for args in '' '--help' '-h'; do
     [[ "$output" == "$help" ]]
 done
 [[ "$help" == *'Warnings:'* ]]
-[[ "$help" == *'hermes'* && "$help" == *'encode-worker'* && "$help" == *'hermes-ocr'* && "$help" == *'immich-ml'* && "$help" == *'omlx'* && "$help" == *'container'* && "$help" == *'all'* ]]
+[[ "$help" == *'hermes'* && "$help" == *'hermes-ocr'* && "$help" == *'immich-ml'* && "$help" == *'omlx'* && "$help" == *'container'* && "$help" == *'all'* ]]
 [[ "$(/bin/bash "$SOURCE_DIR/bin/mana" uninstall help)" == "$help" ]]
 [ ! -s "$CALLS" ]
 [[ "$(cat "$HOME/.ssh/config")" == 'edited SSH configuration' ]]
@@ -124,7 +124,6 @@ output="$(/bin/bash "$REPO_DIR/libexec/mana/uninstall" omlx --dry-run 2>&1)"
 output="$(/bin/bash "$REPO_DIR/libexec/mana/uninstall" hermes-ocr --dry-run 2>&1)"
 [[ "$output" == *'retaining installed source/models/logs'* || "$output" == *'retain installed source/models/logs'* ]]
 output="$(/bin/bash "$REPO_DIR/libexec/mana/uninstall" immich-ml --purge --dry-run 2>&1)"
-output="$(/bin/bash "$REPO_DIR/libexec/mana/uninstall" encode-worker --purge --dry-run 2>&1)"
 [[ "$output" == *'Paladin Immich ML'* ]]
 [ ! -s "$CALLS" ]
 printf 'PASS component previews explain service disruption and retained data\n'

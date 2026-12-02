@@ -150,7 +150,7 @@ if [ "$FIX" -eq 1 ] && [ -d "$APP" ]; then
         || info "Restart failed; open oMLX.app to inspect its status."
 fi
 
-for companion in encode-worker hermes-ocr immich-ml; do
+for companion in hermes-ocr immich-ml; do
     companion_output="$("$REPO_DIR/libexec/mana/$companion" status 2>&1)" || {
         bad "$companion is not healthy: $companion_output"
         if [ "$FIX" -eq 1 ]; then

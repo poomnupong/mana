@@ -7,12 +7,11 @@ MANAGED="$REPO_DIR/libexec/mana"
 show_help() {
     cat <<'EOF'
 Usage: mana services [list]
-       mana services status [omlx|hermes|encode-worker|hermes-ocr|immich-ml|container|container:<id>]
+       mana services status [omlx|hermes|hermes-ocr|immich-ml|container|container:<id>]
        mana services <start|stop|restart|logs> <name> [--yes]
 
 Managed services:
     omlx       Official app-managed inference server
-    encode-worker Paladin VideoToolbox encode worker
     hermes-ocr Native Apple Vision OCR LaunchAgent
     immich-ml  Native Immich 3.4.2 CoreML LaunchAgent
     hermes     Hermes container; start also starts its runtime
@@ -77,7 +76,7 @@ service_action() {
     local target="$1" container_id
     case "$target" in
         omlx) "$MANAGED/omlx" "$action" ;;
-        encode-worker|hermes-ocr|immich-ml) "$MANAGED/$target" "$action" ;;
+        hermes-ocr|immich-ml) "$MANAGED/$target" "$action" ;;
         hermes|container:hermes-agent)
             case "$action" in
                 start) "$MANAGED/hermes" up ;;
@@ -139,13 +138,12 @@ else
     printf '%-12s %-24s %s\n' \
         container 'Apple container runtime' '-' \
         omlx 'Official oMLX app' '-' \
-        encode-worker 'Paladin encode worker' 'Tailscale + ffmpeg' \
         hermes-ocr 'Native Apple Vision OCR' Tailscale \
         immich-ml 'Native Immich CoreML' Tailscale \
         hermes 'Mana container recipe' container
     failed=0
     action=status
-    for target in container omlx encode-worker hermes-ocr immich-ml hermes; do
+    for target in container omlx hermes-ocr immich-ml hermes; do
         printf '\n[%s]\n' "$target"
         service_action "$target" || failed=1
     done
