@@ -1,0 +1,37 @@
+#!/bin/bash
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO_DIR/libexec/mana/installation-state"
+. "$REPO_DIR/libexec/mana/macos-companion-common"
+
+COMPANION_NAME=hermes-encode
+COMPANION_LABEL=org.nix-community.home.mana-hermes-encode
+COMPANION_LEGACY_LABEL=com.paladin.hermes-encode
+COMPANION_PORT=8766
+COMPANION_LOG="$HOME/Library/Logs/paladin-encode.log"
+COMPANION_INSTALLER="$REPO_DIR/packages/hermes-macos-encode/scripts/install-macos.sh"
+COMPANION_SMOKE_SCRIPT="$REPO_DIR/packages/hermes-macos-encode/scripts/macos-smoke-test.sh"
+
+companion_help() {
+    cat <<'EOF'
+Usage: mana hermes-encode {status|install|reconcile|start|stop|restart|logs|smoke-test|uninstall}
+
+Controls the stateless FFmpeg/VideoToolbox encode LaunchAgent. Installation
+resolves a Tailscale-only bind. `smoke-test` uses an isolated loopback service on
+an ephemeral port and never restarts the managed LaunchAgent.
+EOF
+}
+
+companion_run_smoke() {
+    ENCODE_SMOKE_PORT="$COMPANION_SMOKE_PORT" "$COMPANION_SMOKE_SCRIPT"
+}
+
+action="${1:-status}"
+if [ "$action" = smoke-test ]; then
+    companion_smoke_options "${@:2}"
+    [ "$COMPANION_SMOKE_PORT" != 8766 ] || COMPANION_SMOKE_PORT=0
+    companion_run_smoke
+else
+    companion_dispatch "$@"
+fi

@@ -10,6 +10,7 @@
 
 let
   hermesOcr = companions."hermes-ocr";
+  hermesEncode = companions."hermes-encode";
   immichMl = companions."immich-ml";
   companionPath = name:
     ".local/state/mana/companions/${name}.json";
@@ -35,6 +36,13 @@ let
     ${resolveTailscaleIp}
     exec ${companionPackages."hermes-ocr"}/bin/PaladinOCR \
       --bind "$bind" --port 8765
+  '';
+
+  hermesEncodeLauncher = pkgs.writeShellScript "mana-hermes-encode" ''
+    set -eu
+    ${resolveTailscaleIp}
+    exec ${companionPackages."hermes-encode"}/bin/mana-hermes-encode \
+      --bind "$bind" --port 8766
   '';
 
   immichMlLauncher = pkgs.writeShellScript "mana-immich-ml" ''
@@ -83,6 +91,9 @@ in
     ])
     ++ lib.optionals hermesOcr.install [
       companionPackages."hermes-ocr"
+    ]
+    ++ lib.optionals hermesEncode.install [
+      companionPackages."hermes-encode"
     ]
     ++ lib.optionals immichMl.install [
       companionPackages."immich-ml"
@@ -147,6 +158,20 @@ in
     };
   };
 
+  launchd.agents.mana-hermes-encode = lib.mkIf hermesEncode.install {
+    enable = true;
+    config = {
+      ProgramArguments = [ "${hermesEncodeLauncher}" ];
+      EnvironmentVariables.HOME = "/Users/${username}";
+      RunAtLoad = hermesEncode.launchAtBoot;
+      KeepAlive = hermesEncode.launchAtBoot;
+      ThrottleInterval = 5;
+      ProcessType = "Background";
+      StandardOutPath = "/Users/${username}/Library/Logs/paladin-encode.log";
+      StandardErrorPath = "/Users/${username}/Library/Logs/paladin-encode.log";
+    };
+  };
+
   home.file = lib.mkMerge [
     (lib.mkIf hermesOcr.install {
       "${companionPath "hermes-ocr"}".text = builtins.toJSON {
@@ -158,6 +183,12 @@ in
       "${companionPath "immich-ml"}".text = builtins.toJSON {
         install = true;
         launchAtBoot = immichMl.launchAtBoot;
+      };
+    })
+    (lib.mkIf hermesEncode.install {
+      "${companionPath "hermes-encode"}".text = builtins.toJSON {
+        install = true;
+        launchAtBoot = hermesEncode.launchAtBoot;
       };
     })
     {
@@ -202,6 +233,7 @@ in
           'omlx:install, update, and control the oMLX app/server'
           'hermes-desktop:install or inspect the bundled Hermes Desktop app'
           'hermes-ocr:install, test, and control Apple Vision OCR'
+          'hermes-encode:install, test, and control FFmpeg VideoToolbox encoding'
           'immich-ml:install, sync, test, and control Immich CoreML ML'
           'hermes:control or chat with the Hermes container'
           'uninstall:review removal options or uninstall selected components'
@@ -227,6 +259,10 @@ in
             subcommands=(status install start stop restart logs smoke-test)
             _describe 'Hermes OCR command' subcommands
             ;;
+          hermes-encode)
+            subcommands=(status install reconcile start stop restart logs smoke-test uninstall)
+            _describe 'Hermes encode command' subcommands
+            ;;
           immich-ml)
             subcommands=(status install sync-models start stop restart logs smoke-test)
             _describe 'Immich ML command' subcommands
@@ -240,7 +276,7 @@ in
               subcommands=(list status start stop restart logs)
               _describe 'service action' subcommands
             elif (( CURRENT == 4 )); then
-              subcommands=(omlx hermes-ocr immich-ml hermes container 'container\:hermes-agent')
+              subcommands=(omlx hermes-ocr hermes-encode immich-ml hermes container 'container\:hermes-agent')
               _describe 'service (or container:<id>)' subcommands
             else
               _arguments '--yes[confirm runtime-wide interruption]'
@@ -248,7 +284,7 @@ in
             ;;
           uninstall)
             if (( CURRENT == 3 )); then
-              subcommands=(help hermes hermes-desktop hermes-ocr immich-ml omlx container all)
+              subcommands=(help hermes hermes-desktop hermes-ocr hermes-encode immich-ml omlx container all)
               _describe 'component' subcommands
             else
               _arguments '--purge[also delete Mana data]' \

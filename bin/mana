@@ -30,6 +30,7 @@ Commands:
     omlx        Install, update, and control the oMLX app/server
     hermes-desktop Install or inspect the official bundled Hermes Desktop app
     hermes-ocr  Install, test, and control the native Apple Vision OCR service
+    hermes-encode Install, test, and control the native FFmpeg encode service
     immich-ml   Install, test, sync, and control the Immich CoreML service
     hermes      Control or chat with the Hermes container
     uninstall   Show removal options; select a component or all to uninstall
@@ -39,6 +40,7 @@ Examples:
     mana omlx status
     mana hermes-desktop status
     mana hermes-ocr status
+    mana hermes-encode status
     mana immich-ml status
     mana services
     mana doctor --fix
@@ -51,7 +53,7 @@ EOF
 
 command_script() {
     case "$1" in
-        version|bootstrap|rebuild|update|doctor|services|omlx|hermes|hermes-desktop|hermes-ocr|immich-ml|uninstall)
+        version|bootstrap|rebuild|update|doctor|services|omlx|hermes|hermes-desktop|hermes-ocr|hermes-encode|immich-ml|uninstall)
             printf '%s/%s\n' "$COMMAND_DIR" "$1"
             ;;
         *)

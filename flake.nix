@@ -20,6 +20,7 @@
     pkgs = import nixpkgs { inherit system; };
     companionPackages = {
       hermes-ocr = pkgs.callPackage ./nix/hermes-ocr.nix { };
+      hermes-encode = pkgs.callPackage ./nix/hermes-encode.nix { };
       immich-ml = pkgs.callPackage ./nix/immich-ml.nix { };
     };
 
@@ -38,6 +39,10 @@
       hostname = "your-hostname";
       companions = {
         hermes-ocr = {
+          install = false;
+          launchAtBoot = false;
+        };
+        hermes-encode = {
           install = false;
           launchAtBoot = false;
         };
@@ -66,6 +71,7 @@
 
     checks.${system} = {
       hermes-ocr = companionPackages.hermes-ocr;
+      hermes-encode = companionPackages.hermes-encode;
       immich-ml = companionPackages.immich-ml;
     };
 

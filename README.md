@@ -68,6 +68,7 @@ and restart Hermes. Web search and browsing still use the network.
 | `mana omlx <command>` | App installation/update, lifecycle, status, logs, model IDs, and API key |
 | `mana hermes-desktop <command>` | Install, upgrade, or inspect the official bundled Hermes Desktop client |
 | `mana hermes-ocr <command>` | Native Apple Vision OCR install, health, lifecycle, isolated smoke test, and logs |
+| `mana hermes-encode <command>` | Stateless FFmpeg/VideoToolbox encode install, health, lifecycle, smoke test, and logs |
 | `mana immich-ml <command>` | Immich 3.4.2 CoreML install, model sync, health, lifecycle, smoke test, and logs |
 | `mana hermes [command]` | Bare command opens chat; also `up`, `down`, `restart`, `rebuild`, `status`, `dashboard`, `logs` |
 | `mana uninstall [component]` | Show help by default; select a managed app/service, container, or `all` |
@@ -92,7 +93,7 @@ mana services status container:buildkit
 ```
 
 `omlx`, `hermes`, and `container` are the always-managed service names.
-Hermes OCR and Immich ML are listed as disabled unless enabled in `local.nix`.
+Hermes OCR, Hermes encode, and Immich ML are disabled unless enabled in `local.nix`.
 `container:<id>` addresses an existing container without inventing an installation
 recipe. `container:hermes-agent` uses Hermes' managed lifecycle. Stopping or
 restarting the runtime asks for confirmation; `--yes` is the automation override.
@@ -112,6 +113,7 @@ authentication gate is responding.
 | oMLX app | [libexec/mana/omlx](libexec/mana/omlx) | Official signed DMG; app owns its server |
 | Hermes Desktop | [libexec/mana/hermes-desktop](libexec/mana/hermes-desktop) | Latest exact stable complete DMG; canary packages are refused |
 | Hermes OCR | [packages/hermes-macos-ocr](packages/hermes-macos-ocr) | Local Nix Swift/Apple Vision package |
+| Hermes encode | [packages/hermes-macos-encode](packages/hermes-macos-encode) | Stateless Nix Python service with the host FFmpeg/VideoToolbox runtime |
 | Immich ML | [packages/immich-macos-ml](packages/immich-macos-ml) | Local Nix package, pinned source and immutable model revisions |
 | Apple container runtime | [libexec/mana/bootstrap](libexec/mana/bootstrap) | Official package; user-scoped runtime |
 | Hermes | [hermes/Dockerfile](hermes/Dockerfile), [hermes/run.sh](hermes/run.sh) | Mana recipe and Apple container |
@@ -132,6 +134,10 @@ apps = {
 };
 companions = {
   hermes-ocr = {
+    install = true;
+    launchAtBoot = false;
+  };
+  hermes-encode = {
     install = true;
     launchAtBoot = false;
   };

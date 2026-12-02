@@ -176,7 +176,7 @@ export -f launchctl
 
 MANA_TAILSCALE_CLI="$SANDBOX/missing-tailscale"
 export MANA_TAILSCALE_CLI
-for companion in hermes-ocr immich-ml; do
+for companion in hermes-ocr hermes-encode immich-ml; do
     output="$(/bin/bash "$REPO_DIR/bin/mana" "$companion" status 2>&1)"
     [[ "$output" == *'Nix manifest entry is disabled'* ]]
     output="$(/bin/bash "$REPO_DIR/bin/mana" "$companion" reconcile-managed 2>&1)"

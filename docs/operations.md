@@ -30,10 +30,11 @@ remain the responsibility of their own installation recipes.
 
 ## Native macOS Companions
 
-Mana owns two host-native, user-scoped LaunchAgents. Both bind only to the Mac's
+Mana owns three host-native, user-scoped LaunchAgents. All bind only to the Mac's
 Tailscale IPv4 address and have no application authentication:
 
 - `mana hermes-ocr` controls Apple Vision OCR at `:8765`.
+- `mana hermes-encode` controls stateless FFmpeg/VideoToolbox encoding at `:8766`.
 - `mana immich-ml` controls pinned Immich 3.4.2 CoreML inference at `:3003`.
 
 ```bash
@@ -41,12 +42,14 @@ mana services status hermes-ocr
 mana services restart immich-ml
 mana hermes-ocr status
 mana hermes-ocr smoke-test
+mana hermes-encode status
+mana hermes-encode smoke-test
 mana immich-ml sync-models
 mana immich-ml status
 mana immich-ml logs
 ```
 
-Both services are opt-in in `local.nix`, using independent `install` and
+All three services are opt-in in `local.nix`, using independent `install` and
 `launchAtBoot` switches. `mana bootstrap`, `mana rebuild`, and `mana update`
 reconcile only manifest-enabled services after the Nix toolchain is active.
 With `install = true` and `launchAtBoot = false`, Home Manager installs the
@@ -70,12 +73,21 @@ model cache. A compatible existing cache with a valid
 generated CoreML graphs. Fresh installations download the three pinned models
 once. Runtime packages remain immutable in the Nix store.
 
+Hermes encode is the small, stateless Python package at
+[packages/hermes-macos-encode](../packages/hermes-macos-encode). It admits one
+streaming encode at a time, allows only a narrow FFmpeg argument set, reserves
+scratch space, and removes request files after each response. Battery operation
+requires explicit authorization and never uses `libsvtav1` or `libx265`.
+
 These LaunchAgents run under the desktop user's authority. Tailscale admission
 and account ACLs are the network boundary. Mana verifies a 100.64.0.0/10 bind,
 but it cannot prove an account-wide Tailscale policy. `mana immich-ml smoke-test`
 uses the managed endpoint and requires
 `IMMICH_ML_SMOKE_FACE_IMAGE`; `mana hermes-ocr smoke-test` uses an isolated
 18765 listener and does not restart the live OCR LaunchAgent.
+`mana hermes-encode smoke-test` uses an ephemeral loopback listener, real M-series
+VideoToolbox encodes, injection rejection and a concurrent-request busy check;
+the live 8766 LaunchAgent is untouched.
 
 For a VM startup error before Hermes executes:
 
