@@ -32,6 +32,12 @@ mana_has_hermes_desktop() {
 
 mana_has_companion() {
     case "$1" in
+        encode-worker)
+            [ -f "$HOME/Library/LaunchAgents/org.nix-community.home.mana-encode-worker.plist" ] \
+                || [ -f "$HOME/.local/state/mana/companions/encode-worker.json" ] \
+                || [ -e "$HOME/.local/state/mana/companions/encode-worker" ] \
+                || [ -f "$HOME/.config/mana/encode-worker.token" ]
+            ;;
         hermes-ocr)
             [ -f "$HOME/Library/LaunchAgents/com.paladin.hermes-ocr.plist" ] \
                 || [ -f "$HOME/Library/LaunchAgents/org.nix-community.home.mana-hermes-ocr.plist" ] \
@@ -86,7 +92,7 @@ mana_capture_baseline() (
                 printf 'absent\n' > "$state/hermes-desktop.before"
             fi
         fi
-        for tool in hermes-ocr immich-ml; do
+        for tool in encode-worker hermes-ocr immich-ml; do
             if [ ! -f "$state/$tool.before" ]; then
                 if mana_has_companion "$tool"; then
                     printf 'present\n' > "$state/$tool.before"
@@ -110,7 +116,7 @@ mana_capture_baseline() (
     else
         printf 'recorded\n' > "$staging/baseline"
     fi
-    for tool in nix brew container omlx hermes-desktop hermes-ocr immich-ml; do
+    for tool in nix brew container omlx hermes-desktop encode-worker hermes-ocr immich-ml; do
         if [ "$(cat "$staging/baseline")" = legacy ]; then
             printf 'unknown\n' > "$staging/$tool.before"
         elif command -v "$tool" >/dev/null 2>&1 \
@@ -119,7 +125,7 @@ mana_capture_baseline() (
             || { [ "$tool" = container ] && [ -x /usr/local/bin/uninstall-container.sh ]; } \
             || { [ "$tool" = omlx ] && [ -d /Applications/oMLX.app ]; } \
             || { [ "$tool" = hermes-desktop ] && mana_has_hermes_desktop; } \
-            || { { [ "$tool" = hermes-ocr ] || [ "$tool" = immich-ml ]; } && mana_has_companion "$tool"; }; then
+            || { { [ "$tool" = encode-worker ] || [ "$tool" = hermes-ocr ] || [ "$tool" = immich-ml ]; } && mana_has_companion "$tool"; }; then
             printf 'present\n' > "$staging/$tool.before"
         else
             printf 'absent\n' > "$staging/$tool.before"

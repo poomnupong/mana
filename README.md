@@ -6,7 +6,8 @@ Nix manages the system and shell, Homebrew supplies declared GUI apps, the
 official oMLX app serves local models, and Hermes runs inside an Apple
 `container` microVM with search, browser tools, and a web dashboard. Mana also
 installs the official bundled Hermes Desktop client plus native Apple Vision OCR
-and Immich CoreML companion LaunchAgents.
+and Immich CoreML companion LaunchAgents, plus an opt-in Paladin encode worker
+that leases jobs from the NAS hub and uses Apple VideoToolbox hardware encoders.
 
 Requires Apple silicon and macOS 26+. Models are downloaded separately.
 
@@ -67,6 +68,7 @@ and restart Hermes. Web search and browsing still use the network.
 | `mana bootstrap` | Reconcile the workstation, including installing/updating Apple container |
 | `mana omlx <command>` | App installation/update, lifecycle, status, logs, model IDs, and API key |
 | `mana hermes-desktop <command>` | Install, upgrade, or inspect the official bundled Hermes Desktop client |
+| `mana encode-worker <command>` | Register, install, inspect, smoke-test, or control the Paladin encode worker |
 | `mana hermes-ocr <command>` | Native Apple Vision OCR install, health, lifecycle, isolated smoke test, and logs |
 | `mana immich-ml <command>` | Immich 3.4.2 CoreML install, model sync, health, lifecycle, smoke test, and logs |
 | `mana hermes [command]` | Bare command opens chat; also `up`, `down`, `restart`, `rebuild`, `status`, `dashboard`, `logs` |
@@ -111,6 +113,7 @@ authentication gate is responding.
 | GUI apps, Copilot CLI, and any Brew formulae | `homebrew.casks` / `homebrew.brews` in [darwin.nix](darwin.nix) | Declarative Homebrew activation |
 | oMLX app | [libexec/mana/omlx](libexec/mana/omlx) | Official signed DMG; app owns its server |
 | Hermes Desktop | [libexec/mana/hermes-desktop](libexec/mana/hermes-desktop) | Latest exact stable complete DMG; canary packages are refused |
+| Encode worker | [packages/encode-worker](packages/encode-worker) | Local Nix Python worker; VideoToolbox `ffmpeg` runtime |
 | Hermes OCR | [packages/hermes-macos-ocr](packages/hermes-macos-ocr) | Local Nix Swift/Apple Vision package |
 | Immich ML | [packages/immich-macos-ml](packages/immich-macos-ml) | Local Nix package, pinned source and immutable model revisions |
 | Apple container runtime | [libexec/mana/bootstrap](libexec/mana/bootstrap) | Official package; user-scoped runtime |
@@ -131,6 +134,10 @@ apps = {
   hermes-agent.install = false; # bundled Desktop only; no container backend
 };
 companions = {
+  encode-worker = {
+    install = false;
+    launchAtBoot = false;
+  };
   hermes-ocr = {
     install = true;
     launchAtBoot = false;
@@ -193,6 +200,8 @@ workloads.
 | Hermes Desktop package receipts | `~/.local/state/mana/installation/` | Yes |
 | Native OCR backups from older installs | `~/Library/Application Support/Paladin OCR/` | Yes, unless component purge |
 | Immich 1.5 GB model cache and generated graphs | `~/Library/Caches/Paladin Immich ML/` | Yes, unless component purge |
+| Encode worker token and registration | `~/.config/mana/encode-worker.token` and `~/.local/state/mana/companions/encode-worker/` | Yes, unless encode-worker purge |
+| Encode worker per-attempt scratch | `~/.cache/mana/encode-worker/` | Removed after each attempt |
 | Disposable Hermes root filesystem | Apple container storage | No, on Hermes rebuild |
 
 Rebuild is **not a clean-state or incident-recovery reset**. Persistent plugins,
@@ -202,7 +211,13 @@ for backup, troubleshooting, and explicit purge behavior.
 Hermes starts at login through Home Manager. Native companion LaunchAgents are
 Nix-managed only when enabled in `local.nix` and use Tailscale-only binds on
 ports 8765 and 3003. Mana service start/stop commands affect the current
-session; change `launchAtBoot` in the Nix manifest to change login policy. LM Studio
+session; change `launchAtBoot` in the Nix manifest to change login policy.
+The encode worker is outbound-only and uses the Paladin hub at
+`http://100.104.86.7:9129` by default. Register it once with
+`mana encode-worker register`; the bearer token is stored with mode `0600`,
+never placed in the LaunchAgent argv, and never written to logs. Its isolated
+smoke test uses real VideoToolbox encoders against a local mock v1 hub.
+LM Studio
 is not installed. The local Ollama app is not installed; the optional Ollama Cloud
 fallback needs no local app.
 There are no ComfyUI or Open-WebUI service definitions in this repository.

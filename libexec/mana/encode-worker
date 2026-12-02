@@ -1,0 +1,128 @@
+#!/bin/bash
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO_DIR/libexec/mana/installation-state"
+. "$REPO_DIR/libexec/mana/macos-companion-common"
+
+COMPANION_NAME=encode-worker
+COMPANION_LABEL=org.nix-community.home.mana-encode-worker
+COMPANION_LOG="$HOME/Library/Logs/mana-encode-worker.log"
+COMPANION_INSTALLER="$REPO_DIR/packages/encode-worker/scripts/install-macos.sh"
+COMPANION_SMOKE_SCRIPT="$REPO_DIR/packages/encode-worker/scripts/macos-smoke-test.py"
+TOKEN_FILE="$HOME/.config/mana/encode-worker.token"
+CONFIG_FILE="$HOME/.local/state/mana/companions/encode-worker/config.json"
+SOURCE_WORKER="$REPO_DIR/packages/encode-worker/encode_worker.py"
+
+companion_help() {
+    cat <<'EOF'
+Usage: mana encode-worker {register|install|reconcile|start|stop|restart|status|logs|smoke-test|uninstall}
+
+Controls the Paladin hardware encode worker LaunchAgent. `register` accepts the
+worker token on stdin with --token-stdin or prompts without echo; the token is
+stored at ~/.config/mana/encode-worker.token with mode 0600 and never placed on
+the worker command line. The default hub is http://100.104.86.7:9129.
+EOF
+}
+
+registered() {
+    [ -f "$TOKEN_FILE" ] \
+        && [ "$(/usr/bin/stat -f '%Lp' "$TOKEN_FILE" 2>/dev/null || true)" = 600 ] \
+        && [ -r "$CONFIG_FILE" ]
+}
+
+register() {
+    /usr/bin/python3 "$SOURCE_WORKER" register \
+        --token-file "$TOKEN_FILE" --config-file "$CONFIG_FILE" "$@"
+}
+
+status() {
+    if ! companion_manifest_install && ! companion_plist >/dev/null 2>&1; then
+        echo "$COMPANION_NAME is not installed (Nix manifest entry is disabled)."
+        return 0
+    fi
+    if ! companion_running; then
+        if companion_manifest_install \
+            && ! companion_manifest_launch_at_boot; then
+            echo "$COMPANION_NAME is installed; launch at boot is disabled and the service is stopped."
+            return 0
+        fi
+        echo "$COMPANION_NAME is installed but not loaded." >&2
+        return 1
+    fi
+    package="$(companion_package)"
+    "$COMPANION_INSTALLER" verify --package "$package"
+}
+
+install() {
+    package="$(companion_package)"
+    "$COMPANION_INSTALLER" install --package "$package" "$@"
+    companion_record_package "$package"
+    mana_record_install "$COMPANION_NAME"
+}
+
+reconcile() {
+    if ! registered; then
+        companion_warn "$COMPANION_NAME registration is deferred; run: mana encode-worker register"
+        return 0
+    fi
+    package="$(companion_package)"
+    if "$COMPANION_INSTALLER" verify --package "$package" >/dev/null 2>&1; then
+        companion_log "$COMPANION_NAME is already installed and healthy."
+        return 0
+    fi
+    "$COMPANION_INSTALLER" install --package "$package"
+    companion_record_package "$package"
+    mana_record_install "$COMPANION_NAME"
+}
+
+reconcile_managed() {
+    if ! companion_manifest_install; then
+        companion_remove_imperative_install
+        companion_log "$COMPANION_NAME is not enabled in the Nix manifest; removed any imperative installation."
+        return 0
+    fi
+    if ! registered; then
+        companion_warn "$COMPANION_NAME registration is deferred; run: mana encode-worker register"
+        return 0
+    fi
+    package="$(companion_package)"
+    "$COMPANION_INSTALLER" prepare --package "$package"
+    if companion_manifest_launch_at_boot; then
+        companion_restart
+        "$COMPANION_INSTALLER" verify --package "$package"
+    else
+        companion_log "$COMPANION_NAME is installed; launch at boot is disabled."
+    fi
+    companion_record_package "$package"
+    mana_record_install "$COMPANION_NAME"
+}
+
+action="${1:-status}"
+if [ "$#" -gt 0 ]; then
+    shift
+fi
+case "$action" in
+    register) register "$@" ;;
+    install) install "$@" ;;
+    reconcile) reconcile ;;
+    reconcile-managed) reconcile_managed ;;
+    start) companion_start ;;
+    stop) companion_stop ;;
+    restart) companion_restart ;;
+    status) status ;;
+    logs)
+        mkdir -p "$(dirname "$COMPANION_LOG")"
+        touch "$COMPANION_LOG"
+        exec tail -f "$COMPANION_LOG"
+        ;;
+    smoke-test)
+        /usr/bin/python3 "$COMPANION_SMOKE_SCRIPT" "$@"
+        ;;
+    uninstall)
+        "$COMPANION_INSTALLER" uninstall
+        rm -f "$(companion_gcroot)"
+        ;;
+    -h|--help) companion_help ;;
+    *) companion_help >&2; exit 2 ;;
+esac

@@ -176,14 +176,19 @@ export -f launchctl
 
 MANA_TAILSCALE_CLI="$SANDBOX/missing-tailscale"
 export MANA_TAILSCALE_CLI
-for companion in hermes-ocr immich-ml; do
+for companion in encode-worker hermes-ocr immich-ml; do
     output="$(/bin/bash "$REPO_DIR/bin/mana" "$companion" status 2>&1)"
     [[ "$output" == *'Nix manifest entry is disabled'* ]]
     output="$(/bin/bash "$REPO_DIR/bin/mana" "$companion" reconcile-managed 2>&1)"
     [[ "$output" == *'not enabled in the Nix manifest; removed any imperative installation'* ]]
-    output="$(/bin/bash "$REPO_DIR/bin/mana" "$companion" reconcile 2>&1)"
-    [[ "$output" == *'installation is deferred until Tailscale'* ]]
-    [[ "$output" == *'Tailscale CLI is unavailable'* ]]
+    if [ "$companion" = encode-worker ]; then
+        output="$(/bin/bash "$REPO_DIR/bin/mana" "$companion" reconcile 2>&1)"
+        [[ "$output" == *'registration is deferred'* ]]
+    else
+        output="$(/bin/bash "$REPO_DIR/bin/mana" "$companion" reconcile 2>&1)"
+        [[ "$output" == *'installation is deferred until Tailscale'* ]]
+        [[ "$output" == *'Tailscale CLI is unavailable'* ]]
+    fi
 done
 unset MANA_TAILSCALE_CLI
 printf 'PASS companion manifest disables services and reconcile defers without Tailscale\n'

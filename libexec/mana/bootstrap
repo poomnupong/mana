@@ -135,6 +135,10 @@ if [ "$local_user" != "$current_user" ] || [ "$local_host" != "$current_host" ];
   # Optional Nix-managed native companions. Enable installation first, then
   # independently choose whether each service starts at login.
   companions = {
+    encode-worker = {
+      install = false;
+      launchAtBoot = false;
+    };
     hermes-ocr = {
       install = false;
       launchAtBoot = false;
@@ -393,6 +397,7 @@ omlx_key="$key"
 log "Reconciling native macOS companion services..."
 "$REPO_DIR/libexec/mana/hermes-ocr" reconcile-managed
 "$REPO_DIR/libexec/mana/immich-ml" reconcile-managed
+"$REPO_DIR/libexec/mana/encode-worker" reconcile-managed
 
 # ── 11. hermes/.env ──────────────────────────────────────
 if [ ! -f "$REPO_DIR/hermes/.env" ]; then
