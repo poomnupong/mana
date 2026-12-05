@@ -222,7 +222,7 @@ mana_record_edit() {
 }
 
 mana_record_casks() {
-    local state cask app apps existed installed
+    local state cask app apps artifacts existed installed
     state="$(mana_state_dir)"
     touch "$state/configuration.installed"
     [ "$(cat "$state/baseline")" = recorded ] || return 0
@@ -233,8 +233,20 @@ mana_record_casks() {
         printf '%s\n' "$installed" | grep -qxF "$cask" || continue
         grep -qxF "$cask" "$state/casks.before" && continue
         existed=0
-        apps="$(brew info --json=v2 --cask "$cask" | jq -r '.casks[0].artifacts[] | .app? // empty | .[] | select(type == "string")')"
+        artifacts="$(brew info --json=v2 --cask "$cask")"
+        apps="$(printf '%s' "$artifacts" | jq -r '
+            .casks[0].artifacts[]
+            | .app? // empty
+            | if type == "array" then .[] else . end
+            | select(type == "string")')"
         if [ -z "$apps" ]; then
+            if printf '%s' "$artifacts" | jq -e '
+                any(.casks[0].artifacts[]; has("binary"))
+            ' >/dev/null; then
+                grep -qxF "$cask" "$state/casks.installed" \
+                    || printf '%s\n' "$cask" >> "$state/casks.installed"
+                continue
+            fi
             echo "Warning: cannot establish application ownership for cask $cask; not recording it for removal." >&2
             continue
         fi

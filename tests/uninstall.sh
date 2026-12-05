@@ -32,10 +32,11 @@ readlink() {
 }
 brew() {
     case "$*" in
-        'list --cask -1') printf 'iina\niterm2\n' ;;
+        'list --cask -1') printf 'iina\niterm2\ncopilot-cli\n' ;;
         'list --formula -1') printf 'unrelated-formula\n' ;;
         'info --json=v2 --cask iina') printf '{"casks":[{"artifacts":[{"app":["IINA.app"]}]}]}\n' ;;
         'info --json=v2 --cask iterm2') printf '{"casks":[{"artifacts":[{"app":["iTerm.app"]}]}]}\n' ;;
+        'info --json=v2 --cask copilot-cli') printf '{"casks":[{"artifacts":[{"binary":["copilot"],"target":"/opt/homebrew/bin/copilot"}]}]}\n' ;;
         'uninstall --cask iina'|'uninstall --cask iterm2') printf 'brew %s\n' "$*" >> "$CALLS" ;;
         *) printf 'Unexpected brew operation: %s\n' "$*" >&2; return 99 ;;
     esac
@@ -134,7 +135,7 @@ printf 'PASS component previews explain service disruption and retained data\n'
 : > "$state/casks.before"
 printf '/Applications/iTerm.app\n' > "$state/apps.before"
 mana_record_casks
-[[ "$(cat "$state/casks.installed")" == iina ]]
+[[ "$(cat "$state/casks.installed")" == $'iina\ncopilot-cli' ]]
 printf 'absent\n' > "$state/brew.before"
 mana_record_install brew
 printf 'present\n' > "$state/nix.before"

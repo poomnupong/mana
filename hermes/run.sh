@@ -4,7 +4,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-BASE_IMAGE="docker.io/nousresearch/hermes-agent:latest"
+BASE_IMAGE="docker.io/nousresearch/hermes-agent:stable"
 HERMES_IMAGE="hermes-toolbox:latest"
 
 # ── Resource allocation ──────────────────────────────────

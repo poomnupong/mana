@@ -1,4 +1,4 @@
-FROM docker.io/nousresearch/hermes-agent:latest
+FROM docker.io/nousresearch/hermes-agent:stable
 
 USER root
 
@@ -18,15 +18,17 @@ RUN npm install -g --prefix /usr/local camofox-browser && \
 RUN curl -sS https://bootstrap.pypa.io/get-pip.py | /opt/hermes/.venv/bin/python && \
     /opt/hermes/.venv/bin/pip install --no-cache-dir setuptools msgspec pyyaml typing-extensions && \
     /opt/hermes/.venv/bin/pip install --no-cache-dir --no-build-isolation \
-      git+https://github.com/searxng/searxng.git@master
+      git+https://github.com/searxng/searxng.git@28423d332d660bc1c4ab2177adf24938244c8d06
 
 # ── Web dashboard deps (browser GUI on :9119) ────────────
 # `hermes dashboard` needs the `web` extra (FastAPI/Uvicorn) and the `pty`
 # extra (ptyprocess) to embed the TUI chat tab over a pseudo-terminal. The
 # base image ships only the CLI/gateway, so install them explicitly. pip
-# reconciles versions against the already-installed hermes constraints.
+# reconciles versions against the already-installed Hermes constraints. Pin
+# the dependencies shared by SearXNG and Hermes to the common supported set.
 RUN /opt/hermes/.venv/bin/pip install --no-cache-dir \
-      fastapi "uvicorn[standard]" ptyprocess
+      fastapi "uvicorn[standard]" ptyprocess \
+      "python-dateutil<3" "pillow==12.3.0"
 
 # ── SearXNG settings (can be overridden via volume mount) ─
 COPY searxng/settings.yml /etc/searxng/settings.yml
