@@ -1,4 +1,4 @@
-FROM docker.io/nousresearch/hermes-agent:stable
+FROM docker.io/nousresearch/hermes-agent:latest
 
 USER root
 
@@ -18,18 +18,15 @@ RUN npm install -g --prefix /usr/local camofox-browser && \
 RUN curl -sS https://bootstrap.pypa.io/get-pip.py | /opt/hermes/.venv/bin/python && \
     /opt/hermes/.venv/bin/pip install --no-cache-dir setuptools msgspec pyyaml typing-extensions && \
     /opt/hermes/.venv/bin/pip install --no-cache-dir --no-build-isolation \
-      git+https://github.com/searxng/searxng.git@28423d332d660bc1c4ab2177adf24938244c8d06
+      git+https://github.com/searxng/searxng.git@master
 
 # ── Web dashboard deps (browser GUI on :9119) ────────────
 # `hermes dashboard` needs the `web` extra (FastAPI/Uvicorn) and the `pty`
 # extra (ptyprocess) to embed the TUI chat tab over a pseudo-terminal. The
 # base image ships only the CLI/gateway, so install them explicitly. pip
-# reconciles versions against the already-installed hermes constraints. Keep
-# SearXNG pinned before its python-dateutil 3 requirement; Hermes botocore still
-# requires python-dateutil 2, while browser-harness pins Pillow 12.3.
+# reconciles versions against the already-installed hermes constraints.
 RUN /opt/hermes/.venv/bin/pip install --no-cache-dir \
-      fastapi "uvicorn[standard]" ptyprocess \
-      "python-dateutil<3" "pillow==12.3.0"
+      fastapi "uvicorn[standard]" ptyprocess
 
 # ── SearXNG settings (can be overridden via volume mount) ─
 COPY searxng/settings.yml /etc/searxng/settings.yml
