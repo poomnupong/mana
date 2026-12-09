@@ -52,7 +52,10 @@
         };
       };
       apps = {
-        hermes-desktop.install = true;
+        hermes-desktop = {
+          install = true;
+          version = "1.0.0";
+        };
         hermes-agent.install = true;
       };
     };

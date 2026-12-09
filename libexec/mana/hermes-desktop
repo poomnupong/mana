@@ -92,10 +92,15 @@ feed_info() {
 }
 
 release_info() {
-    local release desired_version stable stable_version
+    local release desired_version stable stable_version manifest
     local internal internal_dmg internal_checksum checksum_url checksum
     command -v jq >/dev/null 2>&1 || die "jq is required."
     desired_version="${MANA_HERMES_DESKTOP_VERSION:-}"
+    manifest="$HOME/.local/state/mana/apps/hermes-desktop.json"
+    if [ -z "$desired_version" ] && [ -f "$manifest" ]; then
+        desired_version="$(jq -er '.version // empty' "$manifest")" \
+            || die "Hermes Desktop manifest has no valid version; run mana rebuild."
+    fi
     if [ -z "$desired_version" ]; then
         release="$(curl -fsSL --retry 3 --retry-all-errors \
             -H 'Accept: application/vnd.github+json' \

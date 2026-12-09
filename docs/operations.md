@@ -169,7 +169,7 @@ Bootstrap is a reconcile operation, not a promise to leave existing settings unt
 | Live Hermes configuration | Seeds from the example only when missing; does not replace it |
 | Models, memories, workspace, named volume | Retains existing data |
 | Services and dependencies | Reconciles Nix/Brew inventory, checks runtime/app releases, and restarts oMLX/Hermes |
-| Hermes Desktop | Installs the latest stable Desktop artifact and refuses canary bundles |
+| Hermes Desktop | Installs the manifest-pinned stable Desktop artifact and refuses canary bundles |
 | Native companions | Builds local Nix packages and reconciles only `local.nix`-enabled Tailscale-bound LaunchAgents; defers while logged out |
 
 `mana rebuild` is the narrower choice for local Nix edits. `mana hermes restart`
@@ -197,7 +197,7 @@ intentional: undeclared packages and cask-associated data may be removed.
 
 `mana update` upgrades Brew explicitly, updates the Nix lockfile, activates Nix,
 reconciles Hermes Desktop, and upgrades/restarts oMLX. `mana rebuild` also
-reconciles Hermes Desktop from the current release feeds without updating Nix or
+reconciles the manifest-pinned Hermes Desktop version without updating Nix or
 Brew versions. `--no-brew` skips version upgrades but still reconciles inventory
 during activation. `--no-flake` keeps the current Nix lockfile.
 
@@ -206,10 +206,10 @@ Hermes Desktop is downloaded directly as a complete DMG, not through Homebrew or
 download on the managed Mac. Mana first checks the matching
 `hermes-desktop-v<version>` release in `poomnupong/mana`. That internal artifact
 must include a SHA-512 sidecar and is explicitly treated as ad-hoc signed, not
-notarized. Otherwise,
-Mana discovers the latest non-prerelease `hermes-desktop-v*` artifact, so an
-Agent patch release that does not update Desktop does not force a nonexistent
-package. It never selects a canary package. If
+notarized. Otherwise, Mana uses the official stable feed only when its version
+matches `apps.hermes-desktop.version` in `flake.nix`. Update that pin when a new
+stable Desktop package is available; Agent releases have a separate version
+stream. It never selects a canary package. If
 neither exact artifact exists, disable it with
 `apps.hermes-desktop.install = false` and run `mana uninstall hermes-desktop`.
 Every package is

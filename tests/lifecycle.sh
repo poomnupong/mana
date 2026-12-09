@@ -37,6 +37,12 @@ desktop_info="$(release_info)"
 [[ "$desktop_info" == $'mana\t0.23.4\t'* ]]
 printf 'PASS Hermes Desktop resolves the latest stable Desktop artifact independently of agent patch releases\n'
 
+mkdir -p "$HOME/.local/state/mana/apps"
+printf '{"install":true,"version":"0.23.3"}\n' > "$HOME/.local/state/mana/apps/hermes-desktop.json"
+desktop_info="$(MANA_HERMES_DESKTOP_VERSION=0.23.4 release_info)"
+[[ "$desktop_info" == $'mana\t0.23.4\t'* ]]
+printf 'PASS Hermes Desktop explicit version overrides the manifest\n'
+
 export MANA_HERMES_DESKTOP_VERSION=0.23.3
 curl() {
     local url="${@: -1}"
@@ -58,6 +64,19 @@ export -f curl
 desktop_info="$(release_info)"
 [[ "$desktop_info" == $'stable\t0.23.3\thttps://hermes-assets.nousresearch.com/releases/tag/v0.23.3/'* ]]
 printf 'PASS Hermes Desktop parses the exact stable YAML feed and resolves relative DMG URLs\n'
+
+unset MANA_HERMES_DESKTOP_VERSION
+desktop_info="$(release_info)"
+[[ "$desktop_info" == $'stable\t0.23.3\t'* ]]
+printf 'PASS Hermes Desktop resolves the manifest version\n'
+printf '{"install":true}\n' > "$HOME/.local/state/mana/apps/hermes-desktop.json"
+if desktop_error="$(release_info 2>&1)"; then
+    printf 'FAIL Hermes Desktop accepted a manifest without a version\n' >&2
+    exit 1
+fi
+[[ "$desktop_error" == *'manifest has no valid version'* ]]
+printf 'PASS Hermes Desktop rejects an incomplete manifest\n'
+export MANA_HERMES_DESKTOP_VERSION=0.23.3
 
 curl() {
     local url="${@: -1}"

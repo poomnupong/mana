@@ -194,6 +194,7 @@ in
     {
       ".local/state/mana/apps/hermes-desktop.json".text = builtins.toJSON {
         install = apps.hermes-desktop.install;
+        version = apps.hermes-desktop.version;
       };
     }
     {

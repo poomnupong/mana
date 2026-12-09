@@ -25,7 +25,7 @@ cd ~/repo/mana
 ```
 
 Bootstrap installs missing prerequisites, reconciles Nix/Homebrew, checks the
-latest Apple container, oMLX, and Hermes Desktop releases, reconciles any
+latest Apple container and oMLX releases and the pinned Hermes Desktop version, reconciles any
 Nix-enabled native companions, seeds local settings, and starts Hermes. A companion reconcile
 defers cleanly with `mana doctor --fix` guidance while Tailscale is logged out.
 Persistent data is retained; bootstrap reconciles Mana-owned settings, including
@@ -63,7 +63,7 @@ and restart Hermes. Web search and browsing still use the network.
 | `mana services <action> <name>` | `status`, `start`, `stop`, `restart`, or `logs` |
 | `mana doctor [--fix [--yes]]` | Diagnose; repair with warning/consent and a final health recheck |
 | `mana rebuild` | Apply local Nix/Homebrew changes and reconcile Hermes Desktop without updating other channels |
-| `mana update [--no-flake] [--no-brew]` | Update Nix inputs, Homebrew, oMLX, and Hermes Desktop, then restart oMLX |
+| `mana update [--no-flake] [--no-brew]` | Update Nix inputs, Homebrew, and oMLX; reconcile the pinned Hermes Desktop version |
 | `mana bootstrap` | Reconcile the workstation, including installing/updating Apple container |
 | `mana omlx <command>` | App installation/update, lifecycle, status, logs, model IDs, and API key |
 | `mana hermes-desktop <command>` | Install, upgrade, or inspect the official bundled Hermes Desktop client |
@@ -111,7 +111,7 @@ authentication gate is responding.
 | System, CLI tools, shell, login startup | [darwin.nix](darwin.nix), [home.nix](home.nix), [flake.lock](flake.lock) | Nix / nix-darwin / Home Manager |
 | GUI apps, Copilot CLI, and any Brew formulae | `homebrew.casks` / `homebrew.brews` in [darwin.nix](darwin.nix) | Declarative Homebrew activation |
 | oMLX app | [libexec/mana/omlx](libexec/mana/omlx) | Official signed DMG; app owns its server |
-| Hermes Desktop | [libexec/mana/hermes-desktop](libexec/mana/hermes-desktop) | Latest exact stable complete DMG; canary packages are refused |
+| Hermes Desktop | [flake.nix](flake.nix), [libexec/mana/hermes-desktop](libexec/mana/hermes-desktop) | Manifest-pinned stable complete DMG; canary packages are refused |
 | Hermes OCR | [packages/hermes-macos-ocr](packages/hermes-macos-ocr) | Local Nix Swift/Apple Vision package |
 | Hermes encode | [packages/hermes-macos-encode](packages/hermes-macos-encode) | Stateless Nix Python service with the host FFmpeg/VideoToolbox runtime |
 | Immich ML | [packages/immich-macos-ml](packages/immich-macos-ml) | Local Nix package, pinned source and immutable model revisions |
@@ -164,15 +164,14 @@ deprecated Homebrew `copilot` formula is AWS Copilot, not GitHub Copilot.
 
 Hermes Desktop is deliberately not installed through Homebrew. Mana downloads a
 complete DMG so Defender does not depend on the thin `Hermes-Setup` app to fetch
-and build extensions or a runtime afterward. Mana first checks for an exact
-source-version build in the latest `poomnupong/mana`
-`hermes-desktop-v<version>` stable Desktop release. This stream is intentionally
-separate from the Hermes Agent patch stream: for example, the Agent 0.23.5
-release explicitly kept Desktop unchanged at 0.23.3. That internal package is
-ad-hoc code-signed and SHA-512 verified but is not notarized; otherwise Mana
+and build extensions or a runtime afterward. The version is pinned in `flake.nix`;
+update it when a new stable Desktop package is available. Mana first checks for
+an exact `poomnupong/mana` `hermes-desktop-v<version>` release. That internal
+package is ad-hoc code-signed and SHA-512 verified but is not notarized; otherwise Mana
 accepts the official signed stable feed only when it publishes that same exact
-latest stable version. Mana refuses all canary packages. If neither stable
-artifact exists, set `apps.hermes-desktop.install = false` in `local.nix` and
+pinned version. Desktop releases are separate from Agent releases. Mana refuses
+all canary packages. If neither stable artifact exists, set
+`apps.hermes-desktop.install = false` in `local.nix` and
 use `mana uninstall hermes-desktop` rather than installing a canary. The
 package version and channel are recorded privately for later reconciliation.
 
