@@ -191,6 +191,12 @@ The bundled Node runtime's default global npm directory is not on the service
 
 ## Apply And Update
 
+To install the standalone Splash inference CLI, set `apps.splash.install = true`
+in `local.nix` and run `mana rebuild`. This does not start a server at login or
+change the oMLX installation. To run Splash alone, quit oMLX and start
+`splash serve` with the desired model. Bind to loopback unless you have
+configured authentication and intentionally want remote access.
+
 Declare CLI packages in [home.nix](../home.nix), GUI apps and Brew formulae in
 [darwin.nix](../darwin.nix), then use `mana rebuild`. Forced Homebrew cleanup is
 intentional: undeclared packages and cask-associated data may be removed.

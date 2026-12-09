@@ -18,6 +18,7 @@
   outputs = { self, nixpkgs, nix-darwin, home-manager, ... }: let
     system = "aarch64-darwin";
     pkgs = import nixpkgs { inherit system; };
+    splash = pkgs.callPackage ./nix/splash.nix { };
     companionPackages = {
       hermes-ocr = pkgs.callPackage ./nix/hermes-ocr.nix { };
       hermes-encode = pkgs.callPackage ./nix/hermes-encode.nix { };
@@ -57,6 +58,7 @@
           version = "1.0.0";
         };
         hermes-agent.install = true;
+        splash.install = false;
       };
     };
     local = if builtins.pathExists ./local.nix then import ./local.nix else {};
@@ -70,7 +72,7 @@
     };
     inherit (cfg) username hostname;
   in {
-    packages.${system} = companionPackages;
+    packages.${system} = companionPackages // { inherit splash; };
 
     checks.${system} = {
       hermes-ocr = companionPackages.hermes-ocr;

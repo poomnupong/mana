@@ -111,6 +111,7 @@ authentication gate is responding.
 | System, CLI tools, shell, login startup | [darwin.nix](darwin.nix), [home.nix](home.nix), [flake.lock](flake.lock) | Nix / nix-darwin / Home Manager |
 | GUI apps, Copilot CLI, and any Brew formulae | `homebrew.casks` / `homebrew.brews` in [darwin.nix](darwin.nix) | Declarative Homebrew activation |
 | oMLX app | [libexec/mana/omlx](libexec/mana/omlx) | Official signed DMG; app owns its server |
+| Splash | [nix/splash.nix](nix/splash.nix) | Optional standalone inference CLI |
 | Hermes Desktop | [flake.nix](flake.nix), [libexec/mana/hermes-desktop](libexec/mana/hermes-desktop) | Manifest-pinned stable complete DMG; canary packages are refused |
 | Hermes OCR | [packages/hermes-macos-ocr](packages/hermes-macos-ocr) | Local Nix Swift/Apple Vision package |
 | Hermes encode | [packages/hermes-macos-encode](packages/hermes-macos-encode) | Stateless Nix Python service with the host FFmpeg/VideoToolbox runtime |
@@ -131,6 +132,7 @@ Native companion package installation and login startup are independent:
 apps = {
   hermes-desktop.install = true;
   hermes-agent.install = false; # bundled Desktop only; no container backend
+  splash.install = false; # opt in on Apple Silicon M3+ with macOS 26.4+
 };
 companions = {
   hermes-ocr = {

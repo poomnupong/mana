@@ -97,6 +97,9 @@ in
     ]
     ++ lib.optionals immichMl.install [
       companionPackages."immich-ml"
+    ]
+    ++ lib.optionals apps.splash.install [
+      (pkgs.callPackage ./nix/splash.nix { })
     ];
 
   # Apple container services are user-scoped and do not start containers after
