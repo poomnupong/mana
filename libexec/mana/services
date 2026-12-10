@@ -7,11 +7,12 @@ MANAGED="$REPO_DIR/libexec/mana"
 show_help() {
     cat <<'EOF'
 Usage: mana services [list]
-       mana services status [omlx|hermes|hermes-ocr|hermes-encode|immich-ml|container|container:<id>]
+       mana services status [omlx|splash|hermes|hermes-ocr|hermes-encode|immich-ml|container|container:<id>]
        mana services <start|stop|restart|logs> <name> [--yes]
 
 Managed services:
     omlx       Official app-managed inference server
+    splash     Declarative Splash 1.8.0 inference server
     hermes-ocr Native Apple Vision OCR LaunchAgent
     hermes-encode Stateless FFmpeg/VideoToolbox LaunchAgent
     immich-ml  Native Immich 3.4.2 CoreML LaunchAgent
@@ -76,7 +77,7 @@ runtime_action() {
 service_action() {
     local target="$1" container_id
     case "$target" in
-        omlx) "$MANAGED/omlx" "$action" ;;
+        omlx|splash) "$MANAGED/$target" "$action" ;;
         hermes-ocr|hermes-encode|immich-ml) "$MANAGED/$target" "$action" ;;
         hermes|container:hermes-agent)
             case "$action" in
@@ -139,13 +140,14 @@ else
     printf '%-12s %-24s %s\n' \
         container 'Apple container runtime' '-' \
         omlx 'Official oMLX app' '-' \
+        splash 'Splash 1.8.0 LaunchAgent' Tailscale \
         hermes-ocr 'Native Apple Vision OCR' Tailscale \
         hermes-encode 'FFmpeg VideoToolbox' Tailscale \
         immich-ml 'Native Immich CoreML' Tailscale \
         hermes 'Mana container recipe' container
     failed=0
     action=status
-    for target in container omlx hermes-ocr hermes-encode immich-ml hermes; do
+    for target in container omlx splash hermes-ocr hermes-encode immich-ml hermes; do
         printf '\n[%s]\n' "$target"
         service_action "$target" || failed=1
     done

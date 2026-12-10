@@ -307,25 +307,33 @@ container system start 2>/dev/null || true
 # and PyPI downloads. The app-managed server reads settings.json. Ensure:
 #   .server.host  = "0.0.0.0"        (so the VM at 192.168.64.x can reach it)
 #   .auth.api_key = <generated key>  (used for Bearer auth)
-log "Installing/upgrading the official oMLX app..."
-"$REPO_DIR/libexec/mana/omlx" install
+if mana_app_launch_at_boot splash; then
+    log "Splash owns login startup; preserving the installed oMLX app and settings without starting them."
+    omlx_settings="$HOME/.omlx/settings.json"
+    [ -r "$omlx_settings" ] || die "Splash requires the existing oMLX settings key at $omlx_settings."
+    command -v jq >/dev/null 2>&1 || die "jq is required."
+    key="$(jq -er '.auth.api_key // empty | select(type == "string" and length > 0)' "$omlx_settings")" \
+        || die "Splash requires a nonempty oMLX auth.api_key; existing settings were not changed."
+else
+    log "Installing/upgrading the official oMLX app..."
+    "$REPO_DIR/libexec/mana/omlx" install
 
-omlx_settings="$HOME/.omlx/settings.json"
-mana_record_edit .omlx/settings.json
-mkdir -p "$HOME/.omlx"
+    omlx_settings="$HOME/.omlx/settings.json"
+    mana_record_edit .omlx/settings.json
+    mkdir -p "$HOME/.omlx"
 
-if [ ! -f "$omlx_settings" ]; then
-    log "Creating initial oMLX settings.json..."
-    printf '%s\n' '{"version":"1.0","server":{},"auth":{},"model":{"model_dir":"~/.omlx/models","model_dirs":["~/.omlx/models"]},"sampling":{}}' > "$omlx_settings"
-    chmod 600 "$omlx_settings"
-fi
+    if [ ! -f "$omlx_settings" ]; then
+        log "Creating initial oMLX settings.json..."
+        printf '%s\n' '{"version":"1.0","server":{},"auth":{},"model":{"model_dir":"~/.omlx/models","model_dirs":["~/.omlx/models"]},"sampling":{}}' > "$omlx_settings"
+        chmod 600 "$omlx_settings"
+    fi
 
-command -v jq >/dev/null 2>&1 || die "jq is required (installed by nix-darwin home.nix in step 4 — re-open shell?)."
+    command -v jq >/dev/null 2>&1 || die "jq is required (installed by nix-darwin home.nix in step 4 — re-open shell?)."
 
-needs_restart=0
-host="$(jq -r '.server.host // empty' "$omlx_settings")"
-settings_key="$(jq -r '.auth.api_key // empty' "$omlx_settings")"
-[ "$settings_key" = "null" ] && settings_key=""
+    needs_restart=0
+    host="$(jq -r '.server.host // empty' "$omlx_settings")"
+    settings_key="$(jq -r '.auth.api_key // empty' "$omlx_settings")"
+    [ "$settings_key" = "null" ] && settings_key=""
 
 # Read existing key from hermes/.env if present — fallback source of truth
 # so a wiped settings.json (oMLX upgrade, manual reset) doesn't silently
@@ -339,31 +347,31 @@ fi
 #   1. settings.json has a key  → use it (oMLX is the auth server)
 #   2. .env has a key           → reuse it (don't break existing clients)
 #   3. neither                  → generate a new one
-if [ -n "$settings_key" ]; then
-    key="$settings_key"
-elif [ -n "$env_key" ]; then
-    key="$env_key"
-    log "Reusing OMLX_API_KEY from hermes/.env (settings.json was missing it)"
-else
-    key="omlx-sk-$(openssl rand -hex 24)"
-    log "Generating new oMLX API key"
-fi
+    if [ -n "$settings_key" ]; then
+        key="$settings_key"
+    elif [ -n "$env_key" ]; then
+        key="$env_key"
+        log "Reusing OMLX_API_KEY from hermes/.env (settings.json was missing it)"
+    else
+        key="omlx-sk-$(openssl rand -hex 24)"
+        log "Generating new oMLX API key"
+    fi
 
-if [ "$host" != "0.0.0.0" ]; then
-    log "Setting oMLX bind host = 0.0.0.0"
-    tmp="$(mktemp)"
-    jq '.server.host = "0.0.0.0"' "$omlx_settings" > "$tmp" && mv "$tmp" "$omlx_settings"
-    needs_restart=1
-fi
+    if [ "$host" != "0.0.0.0" ]; then
+        log "Setting oMLX bind host = 0.0.0.0"
+        tmp="$(mktemp)"
+        jq '.server.host = "0.0.0.0"' "$omlx_settings" > "$tmp" && mv "$tmp" "$omlx_settings"
+        needs_restart=1
+    fi
 
-if [ "$settings_key" != "$key" ]; then
-    log "Writing oMLX API key into settings.json"
-    tmp="$(mktemp)"
-    jq --arg k "$key" '.auth.api_key = $k | .auth.skip_api_key_verification = false' \
-        "$omlx_settings" > "$tmp" && mv "$tmp" "$omlx_settings"
-    chmod 600 "$omlx_settings"
-    needs_restart=1
-fi
+    if [ "$settings_key" != "$key" ]; then
+        log "Writing oMLX API key into settings.json"
+        tmp="$(mktemp)"
+        jq --arg k "$key" '.auth.api_key = $k | .auth.skip_api_key_verification = false' \
+            "$omlx_settings" > "$tmp" && mv "$tmp" "$omlx_settings"
+        chmod 600 "$omlx_settings"
+        needs_restart=1
+    fi
 
 # Global sampling fallback for any model without an explicit per-model
 # `max_context_window`. We pin 65536 (64Ki) to match `hermes/config.yaml`'s
@@ -372,20 +380,21 @@ fi
 # user's responsibility — set them from the oMLX admin UI after downloading
 # a model (Models → <model> → Settings → max_context_window). The repo
 # deliberately does NOT pre-pin settings for models it doesn't ship.
-global_ctx="$(jq -r '.sampling.max_context_window // empty' "$omlx_settings")"
-if [ "$global_ctx" != "65536" ]; then
-    log "Setting oMLX global sampling.max_context_window = 65536"
-    tmp="$(mktemp)"
-    jq '.sampling.max_context_window = 65536' "$omlx_settings" > "$tmp" && mv "$tmp" "$omlx_settings"
-    needs_restart=1
-fi
+    global_ctx="$(jq -r '.sampling.max_context_window // empty' "$omlx_settings")"
+    if [ "$global_ctx" != "65536" ]; then
+        log "Setting oMLX global sampling.max_context_window = 65536"
+        tmp="$(mktemp)"
+        jq '.sampling.max_context_window = 65536' "$omlx_settings" > "$tmp" && mv "$tmp" "$omlx_settings"
+        needs_restart=1
+    fi
 
 # settings.json contains the API key. Repair permissive modes on every run,
 # including files created or rewritten outside bootstrap.
-chmod 600 "$omlx_settings"
+    chmod 600 "$omlx_settings"
 
-log "Starting/restarting oMLX"
-"$REPO_DIR/libexec/mana/omlx" restart >/dev/null
+    log "Starting/restarting oMLX"
+    "$REPO_DIR/libexec/mana/omlx" restart >/dev/null
+fi
 
 omlx_key="$key"
 
@@ -393,6 +402,7 @@ omlx_key="$key"
 log "Reconciling native macOS companion services..."
 "$REPO_DIR/libexec/mana/hermes-ocr" reconcile-managed
 "$REPO_DIR/libexec/mana/immich-ml" reconcile-managed
+"$REPO_DIR/libexec/mana/splash" reconcile-managed
 
 # ── 11. hermes/.env ──────────────────────────────────────
 if [ ! -f "$REPO_DIR/hermes/.env" ]; then

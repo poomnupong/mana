@@ -28,6 +28,7 @@ Commands:
     doctor      Check all managed services; add --fix to repair services
     services    Review and control managed services and Apple containers
     omlx        Install, update, and control the oMLX app/server
+    splash      Control the declarative Splash 1.8.0 inference server
     hermes-desktop Install or inspect the official bundled Hermes Desktop app
     hermes-ocr  Install, test, and control the native Apple Vision OCR service
     hermes-encode Install, test, and control the native FFmpeg encode service
@@ -53,7 +54,7 @@ EOF
 
 command_script() {
     case "$1" in
-        version|bootstrap|rebuild|update|doctor|services|omlx|hermes|hermes-desktop|hermes-ocr|hermes-encode|immich-ml|uninstall)
+        version|bootstrap|rebuild|update|doctor|services|omlx|splash|hermes|hermes-desktop|hermes-ocr|hermes-encode|immich-ml|uninstall)
             printf '%s/%s\n' "$COMMAND_DIR" "$1"
             ;;
         *)

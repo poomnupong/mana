@@ -122,6 +122,26 @@ in
     };
   };
 
+  launchd.agents.mana-splash = lib.mkIf apps.splash.install {
+    enable = true;
+    config = {
+      ProgramArguments = [
+        "/Users/${username}/repo/mana/libexec/mana/splash"
+        "serve"
+      ];
+      EnvironmentVariables = {
+        HOME = "/Users/${username}";
+        PATH = "/etc/profiles/per-user/${username}/bin:/run/current-system/sw/bin:/usr/bin:/bin:/usr/sbin:/sbin";
+      };
+      RunAtLoad = apps.splash.launchAtBoot;
+      KeepAlive = apps.splash.launchAtBoot;
+      ThrottleInterval = 10;
+      ProcessType = "Background";
+      StandardOutPath = "/Users/${username}/Library/Logs/mana-splash.log";
+      StandardErrorPath = "/Users/${username}/Library/Logs/mana-splash.log";
+    };
+  };
+
   launchd.agents.mana-hermes-ocr = lib.mkIf hermesOcr.install {
     enable = true;
     config = {
@@ -201,6 +221,14 @@ in
       };
     }
     {
+      ".local/state/mana/apps/splash.json".text = builtins.toJSON {
+        install = apps.splash.install;
+        launchAtBoot = apps.splash.launchAtBoot;
+        maxContext = apps.splash.maxContext;
+        maxMemory = apps.splash.maxMemory;
+      };
+    }
+    {
       ".local/state/mana/apps/hermes-agent.json".text = builtins.toJSON {
         install = apps.hermes-agent.install;
       };
@@ -235,6 +263,7 @@ in
           'doctor:check all managed services and optionally repair them'
           'services:review and control managed services and Apple containers'
           'omlx:install, update, and control the oMLX app/server'
+          'splash:control the declarative Splash inference server'
           'hermes-desktop:install or inspect the bundled Hermes Desktop app'
           'hermes-ocr:install, test, and control Apple Vision OCR'
           'hermes-encode:install, test, and control FFmpeg VideoToolbox encoding'
@@ -275,12 +304,16 @@ in
             subcommands=(status install upgrade start stop restart logs models key)
             _describe 'oMLX command' subcommands
             ;;
+          splash)
+            subcommands=(status endpoint start stop restart logs)
+            _describe 'Splash command' subcommands
+            ;;
           services)
             if (( CURRENT == 3 )); then
               subcommands=(list status start stop restart logs)
               _describe 'service action' subcommands
             elif (( CURRENT == 4 )); then
-              subcommands=(omlx hermes-ocr hermes-encode immich-ml hermes container 'container\:hermes-agent')
+              subcommands=(omlx splash hermes-ocr hermes-encode immich-ml hermes container 'container\:hermes-agent')
               _describe 'service (or container:<id>)' subcommands
             else
               _arguments '--yes[confirm runtime-wide interruption]'

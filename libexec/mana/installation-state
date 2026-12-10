@@ -70,6 +70,13 @@ mana_app_enabled() {
     return 0
 }
 
+mana_app_launch_at_boot() {
+    local manifest="$HOME/.local/state/mana/apps/$1.json"
+    [ -r "$manifest" ] || return 1
+    grep -Eq '"install"[[:space:]]*:[[:space:]]*true' "$manifest" \
+        && grep -Eq '"launchAtBoot"[[:space:]]*:[[:space:]]*true' "$manifest"
+}
+
 mana_capture_baseline() (
     set -euo pipefail
     local state parent staging item tool previous archive volumes

@@ -66,6 +66,7 @@ and restart Hermes. Web search and browsing still use the network.
 | `mana update [--no-flake] [--no-brew]` | Update Nix inputs, Homebrew, and oMLX; reconcile the pinned Hermes Desktop version |
 | `mana bootstrap` | Reconcile the workstation, including installing/updating Apple container |
 | `mana omlx <command>` | App installation/update, lifecycle, status, logs, model IDs, and API key |
+| `mana splash <command>` | Declarative Splash LaunchAgent lifecycle, status, and logs |
 | `mana hermes-desktop <command>` | Install, upgrade, or inspect the official bundled Hermes Desktop client |
 | `mana hermes-ocr <command>` | Native Apple Vision OCR install, health, lifecycle, isolated smoke test, and logs |
 | `mana hermes-encode <command>` | Stateless FFmpeg/VideoToolbox encode install, health, lifecycle, smoke test, and logs |
@@ -132,7 +133,12 @@ Native companion package installation and login startup are independent:
 apps = {
   hermes-desktop.install = true;
   hermes-agent.install = false; # bundled Desktop only; no container backend
-  splash.install = false; # opt in on Apple Silicon M3+ with macOS 26.4+
+  splash = {
+    install = false; # opt in on Apple Silicon M3+ with macOS 26.4+
+    launchAtBoot = true;
+    maxContext = 262144; # provisional experimental context
+    maxMemory = "48G";
+  };
 };
 companions = {
   hermes-ocr = {
@@ -208,8 +214,15 @@ for backup, troubleshooting, and explicit purge behavior.
 
 Hermes starts at login through Home Manager. Native companion LaunchAgents are
 Nix-managed only when enabled in `local.nix` and use Tailscale-only binds on
-ports 8765 and 3003. Mana service start/stop commands affect the current
-session; change `launchAtBoot` in the Nix manifest to change login policy. LM Studio
+ports 8765 and 3003. Splash uses the same model and authenticates at runtime
+from the existing oMLX settings key without placing that key in a plist or argv.
+Splash serves only its installed Qwen4 oQ6e model as
+`Qwen4-35B-A3B-oQ6e-mtp`; downstream-provider aliases for other models do not
+imply that Splash can serve them. See
+[operations](docs/operations.md#splash) for recovery and switching back to oMLX
+model selection.
+Mana service start/stop commands affect the current session; change
+`launchAtBoot` in the Nix manifest to change login policy. LM Studio
 is not installed. The local Ollama app is not installed; the optional Ollama Cloud
 fallback needs no local app.
 There are no ComfyUI or Open-WebUI service definitions in this repository.
@@ -223,6 +236,7 @@ in code; runtime discovery alone does not make a service managed.
 
 ```bash
 /bin/bash tests/lifecycle.sh
+/bin/bash tests/splash.sh
 /bin/bash tests/uninstall.sh
 ```
 

@@ -9,6 +9,7 @@
 set -uo pipefail
 
 REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$REPO_DIR/libexec/mana/installation-state"
 APP="/Applications/oMLX.app"
 APP_CLI="$APP/Contents/MacOS/omlx-cli"
 USER_CLI="$HOME/.omlx/bin/omlx"
@@ -36,7 +37,7 @@ if [ "$ASSUME_YES" -eq 1 ] && [ "$FIX" -eq 0 ]; then
     exit 2
 fi
 if [ "$FIX" -eq 1 ]; then
-    printf 'Warning: repairs may install/restart oMLX and native companion services, remove legacy services, stop ANY listener on port 8000, and restart Hermes. Active work may be interrupted. Persistent data is kept.\n' >&2
+    printf 'Warning: repairs may start the selected inference backend and native companion services, remove legacy services, or stop an unexpected port 8000 listener in oMLX mode, and may restart Hermes. Active work may be interrupted. Persistent data is kept.\n' >&2
     if [ "$ASSUME_YES" -eq 0 ]; then
         printf 'Proceed? [y/N] ' >&2
         read -r reply || exit 1
@@ -58,9 +59,17 @@ fi
 printf "\033[1mmana doctor\033[0m  (mode: %s)\n\n" \
     "$( [ "$FIX" -eq 1 ] && echo 'REPAIR' || echo 'report-only' )"
 
+SPLASH_LOGIN=0
+if mana_app_launch_at_boot splash; then
+    SPLASH_LOGIN=1
+    info "Splash owns managed login startup; oMLX is expected to remain stopped."
+fi
+
 if [ -d "$APP" ]; then
     version="$(/usr/bin/defaults read "$APP/Contents/Info.plist" CFBundleShortVersionString 2>/dev/null)"
     ok "Official oMLX.app installed (${version:-unknown version})."
+elif [ "$SPLASH_LOGIN" -eq 1 ]; then
+    info "Official oMLX.app is not installed; existing settings still supply the Splash credential."
 else
     bad "Official oMLX.app is missing - run 'mana omlx install'."
     if [ "$FIX" -eq 1 ]; then
@@ -94,7 +103,9 @@ else
     ok "No superseded Homebrew oMLX formula."
 fi
 
-if [ -x "$USER_CLI" ]; then
+if [ "$SPLASH_LOGIN" -eq 1 ]; then
+    info "Skipping oMLX CLI ownership while Splash is the selected backend."
+elif [ -x "$USER_CLI" ]; then
     ok "App CLI shim installed at $USER_CLI."
 elif [ -x "$APP_CLI" ]; then
     info "App CLI shim is not installed yet; launching the app will create it."
@@ -105,7 +116,9 @@ fi
 holder_pid="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null | head -n1)"
 if [ -n "$holder_pid" ]; then
     holder_cmd="$(ps -p "$holder_pid" -o command= 2>/dev/null)"
-    if printf '%s' "$holder_cmd" | grep -q '/oMLX.app/' \
+    if [ "$SPLASH_LOGIN" -eq 1 ]; then
+        info "Port $PORT has a listener; verifying Splash ownership and authenticated MagicDNS health below."
+    elif printf '%s' "$holder_cmd" | grep -q '/oMLX.app/' \
             || lsof -p "$holder_pid" 2>/dev/null | awk '$4 == "txt" { print $9 }' \
                 | grep -q '^/Applications/oMLX.app/'; then
         if pgrep -f '/oMLX.app/Contents/MacOS/oMLX' >/dev/null 2>&1; then
@@ -128,7 +141,14 @@ else
 fi
 
 settings="$HOME/.omlx/settings.json"
-if [ -f "$settings" ] && command -v jq >/dev/null 2>&1; then
+if [ "$SPLASH_LOGIN" -eq 1 ]; then
+    if splash_status="$("$REPO_DIR/libexec/mana/splash" status 2>&1)"; then
+        ok "$splash_status"
+    else
+        bad "$splash_status"
+        info "Inspect server errors with 'mana splash logs'."
+    fi
+elif [ -f "$settings" ] && command -v jq >/dev/null 2>&1; then
     key="$(jq -r '.auth.api_key // empty' "$settings")"
     code="$(curl -s -m 5 -o /dev/null -w '%{http_code}' \
         -H "Authorization: Bearer $key" "http://127.0.0.1:$PORT/v1/models" 2>/dev/null)"
@@ -144,7 +164,11 @@ else
     bad "No readable ~/.omlx/settings.json - run mana bootstrap."
 fi
 
-if [ "$FIX" -eq 1 ] && [ -d "$APP" ]; then
+if [ "$FIX" -eq 1 ] && [ "$SPLASH_LOGIN" -eq 1 ]; then
+    "$REPO_DIR/libexec/mana/splash" restart \
+        && fixmsg "restarted the Splash LaunchAgent" \
+        || info "Splash restart failed; inspect 'mana splash logs'."
+elif [ "$FIX" -eq 1 ] && [ -d "$APP" ]; then
     "$REPO_DIR/libexec/mana/omlx" restart \
         && fixmsg "restarted the app-managed server" \
         || info "Restart failed; open oMLX.app to inspect its status."

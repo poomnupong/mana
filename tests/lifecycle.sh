@@ -134,6 +134,18 @@ output="$(/bin/bash "$REPO_DIR/libexec/mana/omlx" stop)"
 [[ "$output" == 'oMLX stopped' ]]
 printf 'PASS omlx stop is idempotent\n'
 
+printf '%s\n' '{"install":true,"launchAtBoot":true}' \
+    > "$HOME/.local/state/mana/apps/splash.json"
+for action in start restart; do
+    if output="$(/bin/bash "$REPO_DIR/libexec/mana/omlx" "$action" 2>&1)"; then
+        printf 'FAIL oMLX %s accepted a managed Splash conflict\n' "$action" >&2
+        exit 1
+    fi
+    [[ "$output" == *'Splash is the managed login backend'* ]]
+done
+rm -f "$HOME/.local/state/mana/apps/splash.json"
+printf 'PASS oMLX cannot start a second managed inference backend\n'
+
 mkdir -p "$SANDBOX/hermes"
 cp "$REPO_DIR/hermes/run.sh" "$SANDBOX/hermes/run.sh"
 touch "$SANDBOX/hermes/config.yaml"

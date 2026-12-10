@@ -58,7 +58,12 @@
           version = "1.0.0";
         };
         hermes-agent.install = true;
-        splash.install = false;
+        splash = {
+          install = false;
+          launchAtBoot = true;
+          maxContext = 262144;
+          maxMemory = "48G";
+        };
       };
     };
     local = if builtins.pathExists ./local.nix then import ./local.nix else {};

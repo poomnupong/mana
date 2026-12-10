@@ -94,11 +94,16 @@ else
 fi
 
 # ── 4. Official oMLX app ─────────────────────────────────
-log "Checking the stable oMLX app channel..."
-"$REPO_DIR/libexec/mana/omlx" upgrade
-"$REPO_DIR/libexec/mana/omlx" restart \
-    || die "Dependencies updated, but oMLX restart failed. Run 'mana doctor'."
+if mana_app_launch_at_boot splash; then
+    log "Splash owns login startup; leaving the oMLX app, process, and settings unchanged."
+else
+    log "Checking the stable oMLX app channel..."
+    "$REPO_DIR/libexec/mana/omlx" upgrade
+    "$REPO_DIR/libexec/mana/omlx" restart \
+        || die "Dependencies updated, but oMLX restart failed. Run 'mana doctor'."
+fi
 "$REPO_DIR/libexec/mana/hermes-ocr" reconcile-managed
 "$REPO_DIR/libexec/mana/immich-ml" reconcile-managed
+"$REPO_DIR/libexec/mana/splash" reconcile-managed
 
 printf "\n\033[1;32mUpdate complete.\033[0m  Verify with: mana services\n"

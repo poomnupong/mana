@@ -1,0 +1,282 @@
+#!/bin/bash
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+MANIFEST="$HOME/.local/state/mana/apps/splash.json"
+SETTINGS="${MANA_OMLX_SETTINGS:-$HOME/.omlx/settings.json}"
+LABEL=org.nix-community.home.mana-splash
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+PORT=8000
+MODEL_ID=local/qwen4
+SERVED_MODEL=Qwen4-35B-A3B-oQ6e-mtp
+
+log()  { printf "\033[1;34m==>\033[0m %s\n" "$*"; }
+warn() { printf "\033[1;33m!!\033[0m  %s\n" "$*" >&2; }
+die()  { printf "\033[1;31mxx\033[0m  %s\n" "$*" >&2; exit 1; }
+
+manifest_value() {
+    local field="$1"
+    [ -r "$MANIFEST" ] || return 1
+    jq -er --arg field "$field" '.[$field] // empty' "$MANIFEST"
+}
+
+manifest_install() {
+    [ "$(manifest_value install 2>/dev/null || true)" = true ]
+}
+
+manifest_launch_at_boot() {
+    manifest_install && [ "$(manifest_value launchAtBoot 2>/dev/null || true)" = true ]
+}
+
+tailscale_status() {
+    local cli="${MANA_TAILSCALE_CLI:-/Applications/Tailscale.app/Contents/MacOS/Tailscale}"
+    [ -x "$cli" ] || die "Tailscale CLI is unavailable; Splash will not publish on an unsafe bind."
+    "$cli" status --json 2>/dev/null \
+        | jq -cer '
+            select((.Self.DNSName | type) == "string")
+            | select((.Self.HostName | type) == "string")
+            | select((.Self.TailscaleIPs | type) == "array")
+            | .'
+}
+
+tailscale_ip() {
+    local status ip first second third fourth extra old_ifs
+    status="$(tailscale_status)" \
+        || die "Tailscale has no usable self metadata; Splash is not started."
+    ip="$(printf '%s' "$status" | jq -er '.Self.TailscaleIPs[] | select(test("^[0-9.]+$"))' \
+        | sed -n '1p')"
+    old_ifs=$IFS
+    IFS=.
+    read -r first second third fourth extra <<< "$ip"
+    IFS=$old_ifs
+    for octet in "$first" "$second" "$third" "$fourth"; do
+        case "$octet" in ''|*[!0-9]*) die "Tailscale has no IPv4 address; Splash is not started." ;; esac
+    done
+    if [ "$first" -ne 100 ] || [ -n "$extra" ] \
+            || [ "$second" -lt 64 ] || [ "$second" -gt 127 ] \
+            || [ "$third" -gt 255 ] || [ "$fourth" -gt 255 ]; then
+        die "Tailscale returned a non-100.64.0.0/10 address; Splash is not started."
+    fi
+    printf '%s\n' "$ip"
+}
+
+magicdns_name() {
+    local status name short
+    status="$(tailscale_status)" \
+        || die "Tailscale has no usable self metadata; Splash is not started."
+    name="$(printf '%s' "$status" | jq -er '.Self.DNSName | rtrimstr(".")')"
+    short="$(printf '%s' "$status" | jq -er '.Self.HostName')"
+    case "$short" in
+        ''|*[!A-Za-z0-9.-]*) die "Tailscale returned an unsafe short hostname." ;;
+    esac
+    case "$name" in
+        "$short".*) ;;
+        *) die "Tailscale DNSName does not match its self hostname." ;;
+    esac
+    case "$name" in
+        ''|*[!A-Za-z0-9.-]*) die "Tailscale returned an unsafe MagicDNS hostname." ;;
+    esac
+    printf '%s\n' "$name"
+}
+
+short_host() {
+    local status host
+    status="$(tailscale_status)" \
+        || die "Tailscale has no usable self metadata; Splash is not started."
+    host="$(printf '%s' "$status" | jq -er '.Self.HostName')"
+    case "$host" in
+        ''|*[!A-Za-z0-9.-]*) die "The Mac has no safe DNS hostname to pass with --allowed-host." ;;
+    esac
+    printf '%s\n' "$host"
+}
+
+api_key() {
+    if [ -n "${SPLASH_API_KEY:-}" ]; then
+        printf '%s\n' "$SPLASH_API_KEY"
+        return 0
+    fi
+    [ -r "$SETTINGS" ] || die "Splash requires the existing $SETTINGS credential interface."
+    jq -er '.auth.api_key // empty | select(type == "string" and length > 0)' "$SETTINGS" \
+        || die "Splash requires a nonempty oMLX auth.api_key; no settings were changed."
+}
+
+listener_pid() {
+    local pid
+    pid="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN -t 2>/dev/null || true)"
+    printf '%s\n' "$pid" | sed -n '1p'
+}
+
+launch_agent_pid() {
+    launchctl print "gui/$(id -u)/$LABEL" 2>/dev/null \
+        | awk -F'= ' '/^[[:space:]]*pid = / { print $2; exit }'
+}
+
+auth_http_code() {
+    local bind="$1" host="$2" key="$3"
+    printf 'Authorization: Bearer %s\r\n' "$key" \
+        | curl -sS -m 5 -o /dev/null -w '%{http_code}' -H @- -H "Host: $host" \
+            "http://$bind:$PORT/v1/models" 2>/dev/null || true
+}
+
+cmd_serve() {
+    local bin bind host fqdn key base context memory
+    manifest_install || die "Splash is disabled in the Nix manifest."
+    base="${MANA_SPLASH_BASE:-$HOME/.local/share/mana/splash/qwen4}"
+    [ -d "$base/model" ] || die "Missing existing Splash model directory: $base/model"
+    [ -d "$base/draft" ] || die "Missing existing Splash draft directory: $base/draft"
+    [ -z "$(listener_pid)" ] \
+        || die "Port $PORT already has a listener; refusing to start a second inference backend."
+    bind="$(tailscale_ip)"
+    host="$(short_host)"
+    fqdn="$(magicdns_name)"
+    key="$(api_key)"
+    context="$(manifest_value maxContext)"
+    memory="$(manifest_value maxMemory)"
+    case "$context" in
+        ''|*[!0-9]*) die "Invalid Splash maxContext in $MANIFEST." ;;
+    esac
+    [ "$context" -le 1048576 ] || die "Splash maxContext exceeds the 1,048,576-token server limit."
+    case "$memory" in
+        [1-9]*[KMG]) ;;
+        *) die "Invalid Splash maxMemory in $MANIFEST." ;;
+    esac
+    bin="${MANA_SPLASH_BIN:-/etc/profiles/per-user/$(id -un)/bin/splash}"
+    [ -x "$bin" ] || die "Splash 1.8.0 is not installed in the user profile."
+    export SPLASH_API_KEY="$key"
+    exec "$bin" serve \
+        --model "$MODEL_ID" --model-dir "$base/model" --draft-model "$base/draft" \
+        --host "$bind" --port "$PORT" \
+        --allowed-host "$host" --allowed-host "$fqdn" \
+        --served-model-name "$SERVED_MODEL" --announce-served-name \
+        --language-only --offline \
+        --max-context "$context" --max-memory "$memory" \
+        --max-concurrent-requests 1 --kv-format int8 --cached-states exact \
+        --max-cache-disk 0
+}
+
+cmd_status() {
+    local key code pid managed_pid bind fqdn
+    if ! manifest_install; then
+        echo "Splash is not installed (Nix manifest entry is disabled)."
+        return 0
+    fi
+    pid="$(listener_pid)"
+    if [ -z "$pid" ]; then
+        echo "Splash is installed but nothing is listening on :$PORT." >&2
+        return 1
+    fi
+    managed_pid="$(launch_agent_pid)"
+    if [ -z "$managed_pid" ] || [ "$managed_pid" != "$pid" ]; then
+        echo "Port $PORT is not owned by the Splash LaunchAgent." >&2
+        return 1
+    fi
+    bind="$(tailscale_ip)"
+    fqdn="$(magicdns_name)"
+    key="$(api_key)"
+    code="$(auth_http_code "$bind" "$fqdn" "$key")"
+    if [ "$code" != 200 ]; then
+        printf 'Splash API on :%s -> HTTP %s.\n' "$PORT" "${code:-000}" >&2
+        return 1
+    fi
+    echo "Splash API on :$PORT -> HTTP 200 (pid $pid)."
+}
+
+cmd_endpoint() {
+    local bind fqdn
+    bind="$(tailscale_ip)"
+    fqdn="$(magicdns_name)"
+    printf 'http://%s:%s/\n' "$fqdn" "$PORT"
+    printf 'bind=%s allowed-host=%s,%s\n' "$bind" "$(short_host)" "$fqdn" >&2
+}
+
+cmd_start() {
+    local domain attempt output wait_attempts="${MANA_SPLASH_START_WAIT:-60}"
+    domain="gui/$(id -u)/$LABEL"
+    manifest_install || die "Splash is disabled in the Nix manifest."
+    [ -f "$PLIST" ] || die "Splash LaunchAgent is missing; run mana rebuild."
+    if launchctl print "$domain" >/dev/null 2>&1; then
+        output="$(launchctl kickstart -k "$domain" 2>&1)" \
+            || die "Failed to restart Splash LaunchAgent: $output"
+    else
+        output="$(launchctl bootstrap "gui/$(id -u)" "$PLIST" 2>&1)" \
+            || die "Failed to load Splash LaunchAgent: $output"
+        output="$(launchctl kickstart "$domain" 2>&1)" \
+            || die "Failed to start Splash LaunchAgent: $output"
+    fi
+    for ((attempt = 0; attempt < wait_attempts; attempt++)); do
+        if cmd_status >/dev/null 2>&1; then
+            echo "Splash LaunchAgent is healthy."
+            return 0
+        fi
+        sleep "${MANA_SPLASH_START_SLEEP:-1}"
+    done
+    cmd_status >&2 || true
+    die "Splash LaunchAgent did not become owned and authenticated-healthy within $wait_attempts checks; inspect 'mana splash logs'."
+}
+
+cmd_stop() {
+    local domain output attempt managed_pid
+    domain="gui/$(id -u)/$LABEL"
+    if ! launchctl print "$domain" >/dev/null 2>&1; then
+        echo "Splash LaunchAgent is already stopped."
+        return 0
+    fi
+    managed_pid="$(launch_agent_pid || true)"
+    if ! output="$(launchctl bootout "$domain" 2>&1)"; then
+        if launchctl print "$domain" >/dev/null 2>&1; then
+            printf 'Failed to stop Splash LaunchAgent: %s\n' "$output" >&2
+            return 1
+        fi
+    fi
+    for attempt in $(seq 1 30); do
+        if ! launchctl print "$domain" >/dev/null 2>&1 \
+                && { [ -z "$managed_pid" ] || ! ps -p "$managed_pid" >/dev/null 2>&1; }; then
+            echo "Splash LaunchAgent stopped."
+            return 0
+        fi
+        sleep 1
+    done
+    die "Splash LaunchAgent or its process remains after stop."
+}
+
+cmd_reconcile() {
+    if ! manifest_install; then
+        echo "Splash is not enabled in the Nix manifest; Home Manager owns removal."
+        return 0
+    fi
+    [ -f "$PLIST" ] || die "Splash LaunchAgent is missing after activation; run mana rebuild."
+    if ! manifest_launch_at_boot; then
+        echo "Splash is installed; launch at boot is disabled."
+        return 0
+    fi
+    if cmd_status >/dev/null 2>&1; then
+        echo "Splash is healthy and retains login ownership."
+        return 0
+    fi
+    cmd_start
+}
+
+show_help() {
+    cat <<'EOF'
+Usage: mana splash {status|endpoint|start|stop|restart|reconcile-managed|logs|serve}
+
+Controls the declarative Splash 1.8.0 LaunchAgent. `serve` is the LaunchAgent
+entrypoint and refuses loopback/wildcard binds, missing authentication, and a
+second listener on port 8000. The built-in Web UI is available over MagicDNS, but
+inference requires its bearer key. Rebuilds never mutate oMLX settings in
+Splash mode.
+EOF
+}
+
+case "${1:-status}" in
+    status) cmd_status ;;
+    endpoint) cmd_endpoint ;;
+    start) cmd_start ;;
+    stop) cmd_stop ;;
+    restart) cmd_stop; cmd_start ;;
+    reconcile-managed) cmd_reconcile ;;
+    logs) mkdir -p "$HOME/Library/Logs"; touch "$HOME/Library/Logs/mana-splash.log"; exec tail -f "$HOME/Library/Logs/mana-splash.log" ;;
+    serve) cmd_serve ;;
+    -h|--help) show_help ;;
+    *) show_help >&2; exit 2 ;;
+esac

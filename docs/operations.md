@@ -101,6 +101,189 @@ an accompanying ext4 inode error and I/O failure writing `resolv.conf` indicate 
 damaged disposable root filesystem. Preserve it before replacing the container;
 do not delete `hermes-data` or change DNS settings merely to hide that symptom.
 
+## Splash
+
+Mana can own Splash 1.8.0 as a Home Manager LaunchAgent when
+`apps.splash.install = true`. `launchAtBoot = true` makes it restart at login;
+the package is a foreground CLI, while launchd owns supervision.
+
+The launcher preserves the existing
+`~/.local/share/mana/splash/qwen4/{model,draft}` model and draft directories,
+serves `local/qwen4` as `Qwen4-35B-A3B-oQ6e-mtp`, and binds only to the
+machine's current 100.64.0.0/10 Tailscale IPv4 address. It derives the exact
+short self hostname and MagicDNS FQDN from `tailscale status --json` and allows
+only those values in the HTTP `Host` header. It reads the existing nonempty
+`.auth.api_key` from `~/.omlx/settings.json` into the `SPLASH_API_KEY`
+environment at runtime; the key is not passed in argv, written to the
+LaunchAgent, or replaced by Splash lifecycle operations.
+
+An existing downstream provider may advertise the selected
+`Qwen4-35B-A3B-oQ6e-mtp` alias with `context_window` and `context_length` equal
+to the provisional 262,144-token server limit. That exact alias matches this
+candidate. The provider may also advertise other provider-specific model
+aliases, but this single Splash process loads only the existing Qwen4 oQ6e
+model/draft pair. Those other aliases do **not** work through Splash, and the
+server has no oMLX-style selectable model inventory or automatic alias routing.
+Changing a downstream provider alias would be a separate source-and-activation
+task and is not made by this Mana candidate.
+
+The owner-selected provisional defaults are 262,144 tokens (256K), a 48 GiB
+Metal budget, one request, INT8 KV, exact cached states, offline loading, and no
+disk cache. This remains experimental: a 256K context limit must leave memory
+and compute headroom for generated output, tooling, macOS, Hermes, and other
+applications; it is not a promise that a prompt may consume all 262,144 input
+tokens. Mana does not force temperature or reasoning effort, so clients retain
+their ordinary defaults. Existing local 512K presets and model files remain
+untouched.
+
+One 478K Hermes request used 232.2s cold and 0.086s cached TTFT with 94.5/85.5
+tok/s, nominal thermal readings, 26% free memory, and 247 MiB swap, but its
+1,200-entry summary of 11,000 actual entries was wrong. A separate 30,433-token
+direct comparison sampled Splash at 11.46s cold/0.059s cached TTFT and 89.5/88.1
+tok/s versus oMLX balanced at 11.53s cold (plus 5.06s load)/0.30s cached TTFT
+and 66.7/67.9 tok/s. These are single samples, not general benchmarks, and do
+not validate 512K correctness, reliability, or headroom. oMLX PLE file-cache
+remains a CLI-only setting and is not reconstructed in Mana.
+
+On the same 30,433-token prompt, an oQ8 one-run trial produced 11.37s TTFT and
+73.2 tok/s, but Splash warned about memory pressure at 18% free and paused
+growth before a cached replay. oQ6 is therefore the more conservative candidate
+from these samples, not a demonstrated quality advantage. oMLX rejected the
+approximately 478K Hermes prompt because its existing configured context limit
+was 262,144.
+
+The latest accuracy sample is non-monotonic: at 129,906 input tokens Hermes
+correctly identified all three test IDs, while at 258,906 input tokens it
+falsely claimed zero errors despite three. Thermal behavior was normal/fair.
+Neither length is a general safety or quality guarantee.
+
+Matched synthetic-input probes with the existing oMLX model settings added one
+more counterexample to treating any sampled length as safe: oMLX correctly
+returned the three test IDs at 129,951 input tokens, but Hermes reported
+`exit_code=1` after a tool call; at 258,951 it returned all three with
+`exit_code=0`. Splash NVFP4 missed all three at 258,906. These runs used
+different internals: oMLX affine8 KV and Lightning MTP versus Splash NVFP4 KV,
+DFlash, and int8 cached states, so no cause can be inferred. oMLX emitted
+prefill-above-`max_bytes` and throttle warnings and was stopped after the
+response. This is one comparative sample, not a quality or safety guarantee.
+
+Further tests established only narrow operating observations. At 258,906
+input tokens, Splash INT8 KV with exact cached states found all three errors,
+exiting 0 with 115.6s TTFT, 112 tok/s, 38% free memory at the last sample,
+approximately 251 MiB swap, and nominal thermal behavior. An earlier Splash
+NVFP4 run missed all three; no cause is attributed from that difference.
+
+With 52G requested, Splash capped the working set at 50.8 GiB, its Metal
+recommended working-set limit less margin. PLE file-cache on with INT8/exact
+and non-thinking at 258,906 tokens returned only one of three synthetic markers
+cold (114.0s TTFT); the same prompt from cache (258,880 cached tokens) found all
+three at 0.073s TTFT, and changed errors found all three but Hermes exited 1
+after a tool call.
+At 48G with INT8/exact, server temperature 0 and Hermes high reasoning, the
+same three cases all found all three and exited 0: 113.7s cold TTFT, 0.072s
+cached TTFT, and approximately 110.9s for changed input, with 34% minimum free
+memory, approximately 251 MiB swap, and nominal/fair thermal behavior. High
+reasoning is documented as a tested per-request option; Mana does not globally
+force it or temperature 0 because that ordinary-request behavior was not
+selected.
+
+These are small, related samples with different cache, request, quantization,
+reasoning, and tool-call conditions. They do not isolate causality or establish
+a generally safe 256K context, quality target, or memory guarantee. The owner
+stopped a fresh-source quantization experiment: no custom converter, dependency
+upgrade, or full source download is part of this candidate.
+
+When Splash login ownership is enabled, `mana bootstrap`, `mana update`, and
+`mana doctor --fix` do not install, upgrade, start, restart, or rewrite oMLX.
+`mana omlx start|restart|install|upgrade` refuses the conflict. The operator
+must keep oMLX stopped and not login-enabled; Mana cannot prevent someone from
+opening oMLX.app manually. If port 8000 is already held, Splash fails closed
+rather than stopping the existing listener. Health reconciliation also requires
+that the LaunchAgent itself owns the listening PID, so a manually started
+Splash process is not accepted as managed. `mana splash status` and doctor
+probe the live Tailscale IPv4 address with the exact MagicDNS FQDN as `Host`
+and require authenticated `/v1/models` success.
+
+```bash
+mana splash status
+mana splash endpoint
+mana services status splash
+mana splash start
+mana splash stop
+mana splash restart
+mana splash logs
+```
+
+Before a direct start or restart, run `mana splash endpoint` and verify that
+Tailscale has returned the intended 100.64.0.0/10 IPv4 address and exact
+MagicDNS hostname. Verify that `~/.omlx/settings.json` still supplies a
+nonempty `.auth.api_key`, that both existing model and draft directories are
+present, and that no other process owns port 8000. `mana splash start` boots the
+Nix-managed LaunchAgent and waits for the LaunchAgent-owned PID to answer an
+authenticated Tailscale/FQDN health request; `restart` performs a verified stop
+followed by the same health-checked start; `stop` unloads it and verifies both
+its launchd domain and process disappear. Bootstrap/kickstart failure, a
+foreign listener, failed authentication, or startup timeout is reported rather
+than treated as success.
+Do not pass the key on a command line or place it in a URL.
+
+`mana splash stop` affects only the current login session. Because the managed
+agent has `RunAtLoad` and `KeepAlive`, login, a later launchd reconciliation,
+or an approved rebuild with login startup still enabled can start it again.
+For persistent disabling, change the Nix manifest as described below rather
+than relying on a manual stop. Mana's direct Splash stop path does not delete the model, draft, cache, logs,
+settings, or oMLX data. That narrow statement does not cover `mana rebuild`.
+Activation is currently blocked: rebuild evaluates Homebrew environment setup,
+runs `brew-preflight`, and activates Nix-Darwin Homebrew `cleanup = "zap"`.
+That path can remove undeclared Homebrew cask-associated data and selected
+root-owned cache paths, so it must not be treated as a data-safe rebuild or
+run through an ad-hoc workaround. Switching backends requires a separately
+approved, policy-compliant native activation procedure.
+
+To recover model choice after a failed or undesired Splash experiment, use the
+Mana manifest as the ownership switch; do not attempt concurrent port-8000
+servers:
+
+1. Set `apps.splash.launchAtBoot = false` in `local.nix` and run an approved
+   `mana rebuild`. For a complete declarative handoff, set
+   `apps.splash.install = false` and the login flag false together; Home Manager
+   then removes the package and LaunchAgent. This is the required manifest
+   change that permits `mana omlx start` again. Do not edit
+   `~/.omlx/settings.json` or the existing model/draft files.
+2. Verify with `mana splash status` that no managed listener remains, then use
+   `lsof -nP -iTCP:8000 -sTCP:LISTEN` to confirm port 8000 is free. Confirm the
+   oMLX settings still contain a key (without printing it) and start oMLX
+   explicitly with `mana omlx start`. Select/download the wanted model through
+   oMLX's admin UI, then verify `mana omlx status` and `mana omlx models`.
+   oMLX's existing multi-model inventory is not reproduced by Splash.
+3. Verify the downstream agent/provider against the intended oMLX model alias before relying on
+   it. Downstream source and provider aliases are outside this candidate and
+   require their own change if the intended alias differs. Keep the existing
+   key interface and model files; this candidate does not rotate or delete them.
+4. To return to the selected Splash oQ6e service, stop oMLX with
+   `mana omlx stop`, verify that port 8000 is free and the key/model/draft
+   prerequisites still hold, set Splash `install = true` and
+   `launchAtBoot = true`, run an approved `mana rebuild`, and verify
+   authenticated `mana splash status` plus the endpoint before reconnecting
+   clients.
+
+These are future live procedures. This preparation run does not execute any
+rebuild, stop/start, model selection, downstream configuration change, or listener ownership
+switch. The direct Splash lifecycle commands preserve the existing Splash/oMLX
+settings, credentials, model weights, draft weights, and data, but `mana
+rebuild` is not covered by that preservation statement and remains blocked by
+the cleanup effects described above.
+
+The Splash Web UI is available at the machine's generated MagicDNS URL, for
+example `http://example-host.example.ts.net:8000/`, from an admitted Tailscale
+client.
+The page itself is readable without a key, but Splash 1.8.0 challenges its API
+calls with HTTP 401 until the user enters the existing bearer key in the page's
+password field. The key is not stored by the page and must not be placed in the
+URL. This does not expose unauthenticated inference to the LAN: the listener is
+Tailscale-only and every inference request still needs the key. Other machines
+resolve their own exact FQDN from native metadata; the URL above is synthetic.
+
 ## oMLX
 
 The official app owns its server. Do not add a second Brew or launchd supervisor.
@@ -168,7 +351,7 @@ Bootstrap is a reconcile operation, not a promise to leave existing settings unt
 | Dashboard credentials | Seeds missing/empty fields; keeps existing nonempty values |
 | Live Hermes configuration | Seeds from the example only when missing; does not replace it |
 | Models, memories, workspace, named volume | Retains existing data |
-| Services and dependencies | Reconciles Nix/Brew inventory, checks runtime/app releases, and restarts oMLX/Hermes |
+| Services and dependencies | Reconciles Nix/Brew inventory, then starts only the selected inference backend; preserves oMLX settings in Splash mode |
 | Hermes Desktop | Installs the manifest-pinned stable Desktop artifact and refuses canary bundles |
 | Native companions | Builds local Nix packages and reconciles only `local.nix`-enabled Tailscale-bound LaunchAgents; defers while logged out |
 
@@ -191,11 +374,11 @@ The bundled Node runtime's default global npm directory is not on the service
 
 ## Apply And Update
 
-To install the standalone Splash inference CLI, set `apps.splash.install = true`
-in `local.nix` and run `mana rebuild`. This does not start a server at login or
-change the oMLX installation. To run Splash alone, quit oMLX and start
-`splash serve` with the desired model. Bind to loopback unless you have
-configured authentication and intentionally want remote access.
+To install Splash without login startup, set `apps.splash.install = true` and
+`apps.splash.launchAtBoot = false` in `local.nix`, then run `mana rebuild`.
+Leave `launchAtBoot = true` to make Splash the managed login backend, with oMLX
+stopped and not login-enabled. Reconciliation does not mutate oMLX settings in
+Splash mode.
 
 Declare CLI packages in [home.nix](../home.nix), GUI apps and Brew formulae in
 [darwin.nix](../darwin.nix), then use `mana rebuild`. Forced Homebrew cleanup is
