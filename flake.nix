@@ -55,7 +55,7 @@
       apps = {
         hermes-desktop = {
           install = true;
-          version = "1.0.0";
+          version = "1.0.2";
         };
         hermes-agent.install = true;
         splash = {
